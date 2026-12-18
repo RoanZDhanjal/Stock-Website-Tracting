@@ -459,6 +459,7 @@ def summary_row(s: dict) -> dict:
     return {
         "ticker": s["ticker"], "name": s["profile"]["name"], "company": s["sheet"]["company"],
         "category": s["sheet"]["category"], "size": s["sheet"]["size"], "sector": s["sheet"]["sector"],
+        "market_sector": s["profile"]["yahoo_sector"],
         "price": q["price"], "change_1d": q["change_1d"], "change_5d": q["change_5d"], "change_1m": q["change_1m"],
         "change_ytd": q["change_ytd"], "change_1y": q["change_1y"],
         "market_cap": f["market_cap"], "forward_pe": f["forward_pe"], "revenue_growth": f["revenue_growth"],
@@ -608,7 +609,8 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
             if i % 10 == 0:
                 print(f"  {i}/{len(rows)}")
 
-    grades = ratings.grade_universe({t: grade_inputs(s) for t, s in stocks.items()})
+    grades = ratings.grade_universe({t: grade_inputs(s) for t, s in stocks.items()},
+                                    groups={t: s["profile"]["yahoo_sector"] for t, s in stocks.items()})
     for t, s in stocks.items():
         s["grades"] = grades[t]
 

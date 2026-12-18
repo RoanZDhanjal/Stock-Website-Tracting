@@ -147,9 +147,11 @@ window.METHOD_HTML = `
   </ul>
 
   <h2>Quant rating (1 to 5) and factor grades (A+ to F)</h2>
-  <p>Inspired by Seeking Alpha's quant ratings and Simply Wall St's snowflake, but fully open. Each stock is graded <em>against the other stocks on the list</em>:
-    for each metric we take its percentile rank (100 = best on the list), average the ranks inside each factor, and convert to a letter
-    (A+ is the 92nd percentile or above, F is below the 10th).</p>
+  <p>Inspired by Seeking Alpha's quant ratings and Simply Wall St's snowflake, but fully open. Like Seeking Alpha, each stock is graded
+    <em>against the other stocks in its sector on the list</em> (sectors as Yahoo Finance and the S&amp;P 500 classify them), so a bank's margins are compared with other banks,
+    not with chipmakers. For each metric we take its percentile rank among those peers (100 = best), average the ranks inside each factor, and convert to a letter
+    (A+ is the 92nd percentile or above, F is below the 10th). A sector needs at least 8 stocks reporting a metric to be graded against itself;
+    otherwise that metric is ranked against the whole list. Each stock page says which comparison was used.</p>
   <table><thead><tr><th>Factor</th><th>Metrics (better is…)</th><th>Weight</th></tr></thead><tbody>
     <tr><td>Value</td><td>Forward P/E (lower), price/sales (lower), PEG (lower), analyst target upside (higher). Negative ratios from losses are ignored.</td><td>15%</td></tr>
     <tr><td>Growth</td><td>Revenue growth, earnings growth (latest quarter vs a year ago), projected growth from the research list (all higher)</td><td>20%</td></tr>
@@ -161,7 +163,7 @@ window.METHOD_HTML = `
   </tbody></table>
   <p>The quant score is the weighted average percentile mapped onto 1-5: <b>4.5+</b> top rated, <b>3.5+</b> above average, <b>2.5+</b> average, <b>1.5+</b> below average.
     A stock needs at least three graded factors to get a score. Because grades are relative, a "C" here can still be a fine company. It just looks
-    less attractive than the others on a list of strong growth stocks.</p>
+    less attractive than its peers on a list of strong growth stocks. The rank ("12 of 91") orders every stock on the list by quant score.</p>
 
   <h2>Risk score (1 to 10)</h2>
   <p>From the <code>stock_risk</code> checker. Eight factors, each turned into 0-10 risk points and weighted:

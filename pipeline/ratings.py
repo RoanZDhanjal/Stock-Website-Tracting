@@ -1,14 +1,16 @@
 """Factor grades (A+ to F) and an overall 1-5 quant score, in the style of
 Seeking Alpha's quant ratings and Simply Wall St's snowflake.
 
-Each stock is graded *relative to the rest of the watchlist*: for every metric we take its
-percentile rank across all stocks that report it, average the ranks inside each factor, and
-turn that into a letter. Pure functions, no network. Educational, not financial advice.
+Each stock is graded *relative to its sector peers on the list* (Seeking Alpha grades against
+the sector too): for every metric we take its percentile rank among same-sector stocks that report
+it, average the ranks inside each factor, and turn that into a letter. A sector with fewer than
+MIN_PEERS stocks reporting a metric is ranked against the whole list instead. Pure functions, no network. Educational, not financial advice.
 """
 
 from __future__ import annotations
 
 import math
+from collections import defaultdict
 from statistics import mean
 
 # factor -> [(metric key, higher_is_better)]
@@ -54,6 +56,8 @@ WEIGHTS = {"value": 0.15, "growth": 0.20, "profitability": 0.20, "momentum": 0.1
 
 GRADES = [(92, "A+"), (85, "A"), (78, "A-"), (70, "B+"), (62, "B"), (55, "B-"),
           (47, "C+"), (40, "C"), (33, "C-"), (25, "D+"), (17, "D"), (10, "D-"), (0, "F")]
+
+MIN_PEERS = 8   # stocks a sector needs (reporting a metric) to be graded against itself
 
 LABELS = [(4.5, "Top rated"), (3.5, "Above average"), (2.5, "Average"),
           (1.5, "Below average"), (0.0, "Bottom")]
@@ -111,13 +115,30 @@ def label(quant: float | None) -> str | None:
     return LABELS[-1][1]
 
 
-def grade_universe(metrics_by_ticker: dict[str, dict[str, float | None]]) -> dict[str, dict]:
-    """Grade every ticker. Returns {ticker: {"factors": {name: {"score", "grade"}}, "quant", "label"}}."""
+def grade_universe(metrics_by_ticker: dict[str, dict[str, float | None]],
+                   groups: dict[str, str | None] | None = None, min_peers: int = MIN_PEERS) -> dict[str, dict]:
+    """Grade every ticker against its peer group (e.g. sector), or the whole universe when the group is small.
+
+    Returns {ticker: {"factors": {name: {"score", "grade", "metrics_used"}}, "quant", "label",
+    "peer_group", "peers"}}. peer_group is None when the stock was graded against the whole list.
+    """
+    groups = groups or {}
+    members: dict[str, list[str]] = defaultdict(list)
+    for t in metrics_by_ticker:
+        if groups.get(t):
+            members[groups[t]].append(t)
+
     metric_ranks: dict[str, dict[str, float]] = {}
     for factor_metrics in FACTORS.values():
         for key, higher in factor_metrics:
             vals = {t: m[key] for t, m in metrics_by_ticker.items() if _usable(key, m.get(key))}
-            metric_ranks[key] = percentile_ranks(vals, higher)
+            ranks: dict[str, float] = {}
+            for ts in members.values():
+                peer_vals = {t: vals[t] for t in ts if t in vals}
+                if len(peer_vals) >= min_peers:
+                    ranks.update(percentile_ranks(peer_vals, higher))
+            overall = percentile_ranks(vals, higher)
+            metric_ranks[key] = {t: ranks.get(t, overall[t]) for t in vals}
 
     out: dict[str, dict] = {}
     for t in metrics_by_ticker:
@@ -133,5 +154,8 @@ def grade_universe(metrics_by_ticker: dict[str, dict[str, float | None]]) -> dic
             quant = round(1 + 4 * pct / 100, 2)                        # 1.00-5.00
         else:
             quant = None
-        out[t] = {"factors": factors, "quant": quant, "label": label(quant)}
+        g = groups.get(t)
+        big = bool(g) and len(members[g]) >= min_peers
+        out[t] = {"factors": factors, "quant": quant, "label": label(quant),
+                  "peer_group": g if big else None, "peers": len(members[g]) if big else len(metrics_by_ticker)}
     return out

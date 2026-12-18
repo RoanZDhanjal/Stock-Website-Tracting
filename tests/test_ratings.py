@@ -50,3 +50,30 @@ def test_rising_estimates_and_low_short_interest_grade_better():
     out = ratings.grade_universe({"UP": up, "DOWN": down})
     assert out["UP"]["factors"]["revisions"]["grade"] == "A+" and out["DOWN"]["factors"]["revisions"]["grade"] == "F"
     assert out["UP"]["factors"]["safety"]["score"] > out["DOWN"]["factors"]["safety"]["score"]
+
+
+def test_sector_relative_grades():
+    # 8 tech stocks with high P/E and 8 energy stocks with low P/E: each is graded against its own sector
+    tech = {f"T{i}": {"forward_pe": 30 + i} for i in range(8)}
+    energy = {f"E{i}": {"forward_pe": 8 + i} for i in range(8)}
+    small = {"B0": {"forward_pe": 5}, "B1": {"forward_pe": 50}}       # a 2-stock sector: graded vs everyone
+    groups = {t: "Technology" for t in tech} | {t: "Energy" for t in energy} | {"B0": "Banks", "B1": "Banks"}
+    out = ratings.grade_universe(tech | energy | small, groups)
+    # the cheapest tech stock and the cheapest energy stock both get the top value score in their sector
+    assert out["T0"]["factors"]["value"]["score"] == out["E0"]["factors"]["value"]["score"] == 100
+    assert out["T7"]["factors"]["value"]["score"] == out["E7"]["factors"]["value"]["score"] == 0
+    assert out["T0"]["peer_group"] == "Technology" and out["T0"]["peers"] == 8
+    # B0 is the cheapest of all 18, B1 the dearest: ranked against the whole list
+    assert out["B0"]["factors"]["value"]["score"] == 100 and out["B1"]["factors"]["value"]["score"] == 0
+    assert out["B0"]["peer_group"] is None and out["B0"]["peers"] == 18
+    # without groups, everything is graded against the whole list
+    flat = ratings.grade_universe(tech | energy | small)
+    assert flat["T0"]["factors"]["value"]["score"] < 100 and flat["T0"]["peer_group"] is None
+
+
+def test_sector_falls_back_per_metric_when_few_report_it():
+    # 8 stocks in a sector but only 2 report PEG: PEG is ranked against everyone, P/E within the sector
+    sec = {f"S{i}": {"forward_pe": 10 + i, **({"peg": 1 + i} if i < 2 else {})} for i in range(8)}
+    other = {f"O{i}": {"forward_pe": 50 + i, "peg": 3 + i} for i in range(4)}
+    out = ratings.grade_universe(sec | other, {t: "Sec" for t in sec} | {t: "Other" for t in other})
+    assert out["S0"]["factors"]["value"]["metrics_used"] == 2 and out["S0"]["factors"]["value"]["score"] == 100
