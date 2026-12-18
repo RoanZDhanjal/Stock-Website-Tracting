@@ -83,7 +83,7 @@ def test_estimate_cut_raises_one_alert():
     assert "0 down, 1 up" in e["detail"] and "dropped coverage" in e["detail"]
     assert alerts.estimate_events(_f(-0.08), "2026-12-18", [])[0]["severity"] == "critical"
     assert alerts.estimate_events(_f(-0.01), "2026-12-18", []) == []     # below the threshold
-    assert alerts.estimate_events(_f(0.05), "2026-12-18", []) == []      # a raise
+    assert alerts.estimate_events(_f(0.015), "2026-12-18", []) == []     # a small raise
     assert alerts.estimate_events({}, "2026-12-18", []) == []            # no estimate data
 
 
@@ -105,3 +105,31 @@ def test_estimate_alerts_carry_over_without_repeating():
 def test_estimate_alert_for_a_loss_maker():
     [e] = alerts.estimate_events(_f(-0.04, eps_estimate=-1.17, eps_up_7d=None), "2026-12-18", [])
     assert "-$1.17 (a loss)" in e["detail"] and "revising" not in e["detail"]
+
+
+def test_estimate_raise_alert():
+    [e] = alerts.estimate_events(_f(0.064, eps_up_7d=5, eps_down_7d=0), "2026-12-18", [])
+    assert e["type"] == "estimate_up" and e["severity"] == "good"
+    assert e["title"] == "Earnings estimate up 6.4%" and "rose to $4.20" in e["detail"] and "0 down, 5 up" in e["detail"]
+    assert "dropped coverage" not in e["detail"]
+    [e] = alerts.estimate_events(_f(0.03, eps_up_7d=0, eps_down_7d=0), "2026-12-18", [])
+    assert "With no reported raises" in e["detail"]
+    # a smaller expected loss is a raise
+    [e] = alerts.estimate_events(_f(0.1, eps_estimate=-0.9), "2026-12-18", [])
+    assert e["type"] == "estimate_up" and "-$0.90 (a loss)" in e["detail"]
+
+
+def test_cuts_and_raises_are_tracked_separately():
+    cut = alerts.estimate_events(_f(-0.03), "2026-12-14", [])
+    # a raise three days after a cut still gets its own alert
+    both = alerts.estimate_events(_f(0.04), "2026-12-17", cut)
+    assert [(e["date"], e["type"]) for e in both] == [("2026-12-17", "estimate_up"), ("2026-12-14", "estimate")]
+    # but another raise the next day doesn't repeat it
+    assert alerts.estimate_events(_f(0.04), "2026-12-18", both) == both
+
+
+def test_estimate_alert_shows_before_and_after():
+    [e] = alerts.estimate_events(_f(1.9, eps_estimate=0.29, eps_estimate_7d=0.1), "2026-12-18", [])
+    assert "rose to $0.29 from $0.10 over the past week" in e["detail"]
+    [e] = alerts.estimate_events(_f(-0.2, eps_estimate=-1.2, eps_estimate_7d=-1.0), "2026-12-18", [])
+    assert "fell to -$1.20 from -$1.00 (a loss)" in e["detail"]

@@ -147,9 +147,11 @@ window.METHOD_HTML = `
   </ul>
 
   <h2>Quant rating (1 to 5) and factor grades (A+ to F)</h2>
-  <p>Inspired by Seeking Alpha's quant ratings and Simply Wall St's snowflake, but fully open. Each stock is graded <em>against the other stocks on the list</em>:
-    for each metric we take its percentile rank (100 = best on the list), average the ranks inside each factor, and convert to a letter
-    (A+ is the 92nd percentile or above, F is below the 10th).</p>
+  <p>Inspired by Seeking Alpha's quant ratings and Simply Wall St's snowflake, but fully open. Like Seeking Alpha, each stock is graded
+    <em>against the other stocks in its sector on the list</em> (sectors as Yahoo Finance and the S&amp;P 500 classify them), so a bank's margins are compared with other banks,
+    not with chipmakers. For each metric we take its percentile rank among those peers (100 = best), average the ranks inside each factor, and convert to a letter
+    (A+ is the 92nd percentile or above, F is below the 10th). A sector needs at least 8 stocks reporting a metric to be graded against itself;
+    otherwise that metric is ranked against the whole list. Each stock page says which comparison was used.</p>
   <table><thead><tr><th>Factor</th><th>Metrics (better is…)</th><th>Weight</th></tr></thead><tbody>
     <tr><td>Value</td><td>Forward P/E (lower), price/sales (lower), PEG (lower), analyst target upside (higher). Negative ratios from losses are ignored.</td><td>15%</td></tr>
     <tr><td>Growth</td><td>Revenue growth, earnings growth (latest quarter vs a year ago), projected growth from the research list (all higher)</td><td>20%</td></tr>
@@ -161,7 +163,7 @@ window.METHOD_HTML = `
   </tbody></table>
   <p>The quant score is the weighted average percentile mapped onto 1-5: <b>4.5+</b> top rated, <b>3.5+</b> above average, <b>2.5+</b> average, <b>1.5+</b> below average.
     A stock needs at least three graded factors to get a score. Because grades are relative, a "C" here can still be a fine company. It just looks
-    less attractive than the others on a list of strong growth stocks.</p>
+    less attractive than its peers on a list of strong growth stocks. The rank ("12 of 91") orders every stock on the list by quant score.</p>
 
   <h2>Risk score (1 to 10)</h2>
   <p>From the <code>stock_risk</code> checker. Eight factors, each turned into 0-10 risk points and weighted:
@@ -187,14 +189,14 @@ window.METHOD_HTML = `
     <li>the 14-day RSI crosses above 70 or below 30;</li>
     <li>the stock closes 5% or more up or down in one day, or makes a new 52-week closing high;</li>
     <li>an insider reports an open-market purchase;</li>
-    <li>the average analyst earnings-per-share estimate for next fiscal year is down 2% or more from a week earlier ("serious"; 5% or more is "critical").
-      The average can also fall when an analyst with a high estimate stops covering the stock, so the alert shows how many analysts actually revised down or up.
+    <li>the average analyst earnings-per-share estimate for next fiscal year is down 2% or more from a week earlier ("serious"; 5% or more is "critical"),
+      or up 2% or more (shown as good news). The average can also move when an analyst stops covering the stock, so the alert shows how many analysts actually revised down or up.
       Yahoo only reports today's estimate and what it was 7, 30, 60 and 90 days ago, so this one can't be rebuilt from history.
-      Each build checks it once and carries earlier estimate alerts over from the published site for 30 days. After a cut alert,
-      the stock gets no new one for 6 days, so one cut isn't repeated all week.</li>
+      Each build checks it once and carries earlier estimate alerts over from the published site for 30 days. After a cut or raise alert,
+      the stock gets no new one in the same direction for 6 days, so one change isn't repeated all week.</li>
   </ul>
   <p>The Alerts page shows the last 20 trading days. "For you" alerts are worked out in your browser: a paper-portfolio holding at or below its stop or at or above its target,
-    earnings within 7 days for stocks you star or hold, and the latest signal change and estimate cut for each of them in the last 5 trading days.
+    earnings within 7 days for stocks you star or hold, and the latest signal change and estimate cut or raise for each of them in the last 5 trading days.
     Signals near a moving average can flip back and forth for a few days; that is a reason to wait for confirmation, not to trade on every change.</p>
 
   <h2>Backtest</h2>

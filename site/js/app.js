@@ -248,7 +248,7 @@
     setNav("screener");
     const s = await summary();
     const state = {
-      q: params.get("q") || "", cat: params.get("cat") || "", size: "", risk: "", signal: "", trend: "",
+      q: params.get("q") || "", cat: params.get("cat") || "", msec: params.get("sector") || "", size: "", risk: "", signal: "", trend: "",
       minQuant: "", watch: params.get("watch") === "1", sort: "quant", dir: -1,
     };
     const opts = (vals) => vals.map((v) => `<option value="${F.esc(v)}">${F.esc(v)}</option>`).join("");
@@ -260,6 +260,7 @@
         <div class="filters">
           <input type="search" id="f-q" placeholder="Ticker or company" value="${F.esc(state.q)}">
           <select id="f-cat"><option value="">All categories</option>${opts(s.categories)}</select>
+          <select id="f-msec" title="Standard market sector (as Yahoo Finance and the S&amp;P 500 classify it)"><option value="">All market sectors</option>${opts([...new Set(s.stocks.map((r) => r.market_sector).filter(Boolean))].sort())}</select>
           <select id="f-size"><option value="">Any size</option>${opts(["Mega", "Large", "Mid", "Small"])}</select>
           <select id="f-risk"><option value="">Any risk</option>${opts(["Low", "Medium", "High"])}</select>
           <select id="f-signal"><option value="">Any signal</option>${opts(signals)}</select>
@@ -276,6 +277,7 @@
       <div class="compare-bar"><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
       <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
     document.getElementById("f-cat").value = state.cat;
+    document.getElementById("f-msec").value = state.msec;
 
     const val = (r, key) => {
       if (key.startsWith("g_")) { const g = r.grades[key.slice(2)]; return g ? GRADE_ORDER.length - GRADE_ORDER.indexOf(g) : null; }
@@ -286,7 +288,7 @@
       const q = state.q.toLowerCase();
       let rows = s.stocks.filter((r) =>
         (!q || r.ticker.toLowerCase().includes(q) || r.company.toLowerCase().includes(q) || (r.sector || "").toLowerCase().includes(q)) &&
-        (!state.cat || r.category === state.cat) && (!state.size || r.size === state.size) &&
+        (!state.cat || r.category === state.cat) && (!state.msec || r.market_sector === state.msec) && (!state.size || r.size === state.size) &&
         (!state.risk || r.risk_level === state.risk) && (!state.signal || r.signal === state.signal) &&
         (!state.trend || r.trend === state.trend) && (!state.minQuant || (r.quant || 0) >= +state.minQuant) &&
         (!state.watch || wl.has(r.ticker)));
@@ -307,7 +309,7 @@
     };
     const bind = (id, key, ev = "change", get = (e) => e.target.value) =>
       document.getElementById(id).addEventListener(ev, (e) => { state[key] = get(e); draw(); });
-    bind("f-q", "q", "input"); bind("f-cat", "cat"); bind("f-size", "size"); bind("f-risk", "risk");
+    bind("f-q", "q", "input"); bind("f-cat", "cat"); bind("f-msec", "msec"); bind("f-size", "size"); bind("f-risk", "risk");
     bind("f-signal", "signal"); bind("f-trend", "trend"); bind("f-quant", "minQuant");
     bind("f-watch", "watch", "change", (e) => e.target.checked);
     document.getElementById("f-reset").addEventListener("click", () => { location.hash = "#/screener?r=" + Date.now(); });
@@ -478,7 +480,10 @@
           ${quantBlock(g)}
           <div style="display:flex;justify-content:center;margin:8px 0">${Charts.radar(g.factors, 250)}</div>
           ${factorBars}
-          <p class="muted small" style="margin-top:8px">Percentile vs the other ${g.out_of - 1} stocks on the list. <a href="#/method">How grades work</a></p>
+          <p class="muted small" style="margin-top:8px">${g.peer_group
+            ? `Graded against the other ${g.peers - 1} <b>${F.esc(g.peer_group)}</b> stocks on the list, the way Seeking Alpha grades within a sector.`
+            : `Graded against all ${g.out_of - 1} other stocks on the list: fewer than 8 ${F.esc(d.profile.yahoo_sector || "same-sector")} stocks to grade it against its own sector.`}
+            <a href="#/method">How grades work</a></p>
         </div>
       </div>
 
