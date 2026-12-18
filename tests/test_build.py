@@ -58,7 +58,7 @@ def test_revisions_from_yahoo_tables():
     assert r["eps_period"] == "next fiscal year" and r["eps_estimate"] == 16.0
     assert r["eps_rev_30d"] == round(1 / 15, 4) and r["eps_rev_90d"] == -0.2
     assert (r["eps_up_30d"], r["eps_down_30d"], r["eps_rev_breadth"]) == (30, 10, 0.5)
-    assert r["eps_rev_7d"] == 0.0 and (r["eps_up_7d"], r["eps_down_7d"]) == (1, 0)
+    assert r["eps_rev_7d"] == 0.0 and r["eps_estimate_7d"] == 16.0 and (r["eps_up_7d"], r["eps_down_7d"]) == (1, 0)
 
 
 def test_revisions_handle_losses_missing_rows_and_no_data():

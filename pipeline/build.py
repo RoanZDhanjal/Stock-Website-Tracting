@@ -242,7 +242,7 @@ def short_interest_from_info(info: dict) -> dict:
     }
 
 
-REVISION_KEYS = ("eps_period", "eps_estimate", "eps_rev_7d", "eps_rev_30d", "eps_rev_90d", "eps_up_7d", "eps_down_7d",
+REVISION_KEYS = ("eps_period", "eps_estimate", "eps_estimate_7d", "eps_rev_7d", "eps_rev_30d", "eps_rev_90d", "eps_up_7d", "eps_down_7d",
                  "eps_up_30d", "eps_down_30d", "eps_rev_breadth")
 
 
@@ -263,7 +263,8 @@ def revisions_from_tables(trend: pd.DataFrame | None, revs: pd.DataFrame | None)
         return num((cur - old) / abs(old)) if _ok(old) and abs(old) >= 0.05 else None
 
     out.update(eps_period="next fiscal year" if period == "+1y" else "this fiscal year",
-               eps_estimate=num(cur, 2), eps_rev_7d=change("7daysago"), eps_rev_30d=change("30daysago"),
+               eps_estimate=num(cur, 2), eps_estimate_7d=num(row.get("7daysago"), 2) if _ok(row.get("7daysago")) else None,
+               eps_rev_7d=change("7daysago"), eps_rev_30d=change("30daysago"),
                eps_rev_90d=change("90daysago"))
     if revs is not None and not getattr(revs, "empty", True) and period in revs.index:
         r = revs.rename(columns=str.lower).loc[period]

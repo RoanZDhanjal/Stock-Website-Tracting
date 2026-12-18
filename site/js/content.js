@@ -187,14 +187,14 @@ window.METHOD_HTML = `
     <li>the 14-day RSI crosses above 70 or below 30;</li>
     <li>the stock closes 5% or more up or down in one day, or makes a new 52-week closing high;</li>
     <li>an insider reports an open-market purchase;</li>
-    <li>the average analyst earnings-per-share estimate for next fiscal year is down 2% or more from a week earlier ("serious"; 5% or more is "critical").
-      The average can also fall when an analyst with a high estimate stops covering the stock, so the alert shows how many analysts actually revised down or up.
+    <li>the average analyst earnings-per-share estimate for next fiscal year is down 2% or more from a week earlier ("serious"; 5% or more is "critical"),
+      or up 2% or more (shown as good news). The average can also move when an analyst stops covering the stock, so the alert shows how many analysts actually revised down or up.
       Yahoo only reports today's estimate and what it was 7, 30, 60 and 90 days ago, so this one can't be rebuilt from history.
-      Each build checks it once and carries earlier estimate alerts over from the published site for 30 days. After a cut alert,
-      the stock gets no new one for 6 days, so one cut isn't repeated all week.</li>
+      Each build checks it once and carries earlier estimate alerts over from the published site for 30 days. After a cut or raise alert,
+      the stock gets no new one in the same direction for 6 days, so one change isn't repeated all week.</li>
   </ul>
   <p>The Alerts page shows the last 20 trading days. "For you" alerts are worked out in your browser: a paper-portfolio holding at or below its stop or at or above its target,
-    earnings within 7 days for stocks you star or hold, and the latest signal change and estimate cut for each of them in the last 5 trading days.
+    earnings within 7 days for stocks you star or hold, and the latest signal change and estimate cut or raise for each of them in the last 5 trading days.
     Signals near a moving average can flip back and forth for a few days; that is a reason to wait for confirmation, not to trade on every change.</p>
 
   <h2>Backtest</h2>

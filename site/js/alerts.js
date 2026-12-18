@@ -4,7 +4,7 @@
 (function () {
   const TYPES = {
     signal: "Signal changes", cross: "Trend crosses", rsi: "RSI extremes",
-    move: "Big moves", high: "52-week highs", insider: "Insider buys", estimate: "Estimate cuts",
+    move: "Big moves", high: "52-week highs", insider: "Insider buys", estimate: "Estimate cuts", estimate_up: "Estimate raises",
   };
   const ICON = { good: "↑", warning: "!", serious: "↘", critical: "↓" };
   const WL_KEY = "stockscope.watchlist";
@@ -54,12 +54,12 @@
         if (n >= 0 && n <= 7) out.push({ ticker: t, company: r.company, severity: "warning", title: `Earnings ${n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`}`, detail: `Reports ${niceDate(r.next_earnings)}. Prices often jump either way on results.` });
       }
     }
-    // latest signal change and estimate cut per stock in the last 5 trading days (the feed is newest first)
+    // latest signal change and estimate cut / raise per stock in the last 5 trading days (the feed is newest first)
     const lastDays = [...new Set((s.alerts || []).map((a) => a.date))].sort().slice(-5);
     const done = new Set();
     for (const a of s.alerts || []) {
       const key = a.ticker + " " + a.type;
-      if (mine.has(a.ticker) && (a.type === "signal" || a.type === "estimate") && lastDays.includes(a.date) && !done.has(key)) {
+      if (mine.has(a.ticker) && (a.type === "signal" || a.type === "estimate" || a.type === "estimate_up") && lastDays.includes(a.date) && !done.has(key)) {
         done.add(key);
         out.push({ ...a, detail: `${niceDate(a.date)} · ${a.detail}` });
       }
@@ -122,14 +122,14 @@
       <section class="hero">
         <h1>Signal alerts</h1>
         <p>What changed across the ${s.stocks.length} stocks: timing-signal changes, trend crosses, RSI extremes, big daily
-        moves, new highs, insider buying and analysts cutting their earnings estimates. Rebuilt every trading day; latest close ${F.esc(s.as_of)}.
+        moves, new highs, insider buying and analysts cutting or raising their earnings estimates. Rebuilt every trading day; latest close ${F.esc(s.as_of)}.
         Alerts flag things to look at, not things to trade on.</p>
       </section>
 
       <div class="card">
         <h2>For you</h2>
         <p class="card-sub">From your watchlist (${me.wl.size} stock${me.wl.size === 1 ? "" : "s"}) and paper portfolio
-          (${Object.keys(me.held).length} position${Object.keys(me.held).length === 1 ? "" : "s"}): stop-loss and target hits, earnings in the next week, and signal changes and estimate cuts in the last 5 days.
+          (${Object.keys(me.held).length} position${Object.keys(me.held).length === 1 ? "" : "s"}): stop-loss and target hits, earnings in the next week, and signal changes and estimate changes in the last 5 days.
           Saved in this browser only.</p>
         ${me.items.length ? `<ul class="alert-list">${me.items.map((a) => alertRow(a)).join("")}</ul>`
           : me.mine.size ? '<p class="muted">Nothing needs your attention right now.</p>'
@@ -169,8 +169,8 @@
           <dt>Big move</dt><dd>The stock closed 5% or more up or down in one day. Check the news before reacting.</dd>
           <dt>52-week high</dt><dd>Highest close of the past year. Strength tends to persist, but it is also when chasing feels easiest.</dd>
           <dt>Insider buy</dt><dd>An executive or director bought shares on the open market with their own money.</dd>
-          <dt>Estimate cut</dt><dd>Analysts' average earnings-per-share estimate for next fiscal year fell 2% or more in a week. Big funds watch this closely: stock prices
-            tend to follow the direction of estimate changes. The alert shows how many analysts actually revised down or up, because the average can also drop when one stops covering the stock.</dd>
+          <dt>Estimate cut / raise</dt><dd>Analysts' average earnings-per-share estimate for next fiscal year fell, or rose, 2% or more in a week. Big funds watch this closely: stock prices
+            tend to follow the direction of estimate changes. The alert shows how many analysts actually revised down or up, because the average can also move when one stops covering the stock.</dd>
         </dl>
         <p class="muted small">Backtests on each stock page show how these timing rules would have done; for most stocks, plain buy &amp; hold did as well or better.</p>
       </details>`;

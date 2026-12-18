@@ -93,8 +93,9 @@ def insider_events(insiders: dict, since: str) -> list[dict]:
     return out
 
 
-ESTIMATE_CUT = -0.02        # alert when next year's EPS estimate falls 2%+ in a week
+ESTIMATE_MOVE = 0.02        # alert when next year's EPS estimate moves 2%+ in a week (5%+ is a big one)
 ESTIMATE_KEEP_DAYS = 30     # estimate alerts carried over from earlier builds
+ESTIMATE_TYPES = ("estimate", "estimate_up")   # cut, raise
 
 
 def _days(a: str, b: str) -> int:
@@ -102,29 +103,47 @@ def _days(a: str, b: str) -> int:
     return (date.fromisoformat(b) - date.fromisoformat(a)).days
 
 
-def estimate_events(f: dict, as_of: str, previous: list[dict], threshold: float = ESTIMATE_CUT) -> list[dict]:
-    """"Earnings estimate down" alerts: analysts' average EPS estimate fell over the past week.
+def estimate_events(f: dict, as_of: str, previous: list[dict], threshold: float = ESTIMATE_MOVE) -> list[dict]:
+    """"Earnings estimate down / up" alerts: analysts' average EPS estimate moved over the past week.
 
-    Yahoo only gives today's estimate and what it was 7/30/60/90 days ago, so a cut can't be dated
+    Yahoo only gives today's estimate and what it was 7/30/60/90 days ago, so a change can't be dated
     from history the way price alerts are. Instead each build raises an alert when the estimate is down
-    `threshold` or more over the past week, and keeps the estimate alerts it raised on earlier days
-    (passed in as `previous`, read from the site's last published data). A new alert is skipped if one
-    was already raised in the previous 6 days, so one cut doesn't repeat all week.
+    (type "estimate") or up (type "estimate_up") `threshold` or more over the past week, and keeps the
+    estimate alerts raised on earlier days (passed in as `previous`, read from the site's last published
+    data). A new alert is skipped if one in the same direction was raised in the previous 6 days, so one
+    change doesn't repeat all week.
     """
-    kept = [e for e in previous if e.get("type") == "estimate" and e.get("date")
+    kept = [e for e in previous if e.get("type") in ESTIMATE_TYPES and e.get("date")
             and 0 < _days(e["date"], as_of) <= ESTIMATE_KEEP_DAYS]
     week = f.get("eps_rev_7d")
-    if _ok(week) and week <= threshold and not any(_days(e["date"], as_of) < 7 for e in kept):
-        est, period = f.get("eps_estimate"), f.get("eps_period") or "next fiscal year"
-        amount = (f"-${abs(est):,.2f} (a loss)" if est < 0 else f"${est:,.2f}") if _ok(est) else "n/a"
-        who = ""
-        down, up = f.get("eps_down_7d"), f.get("eps_up_7d")
-        if _ok(down) and _ok(up):
-            who = f" Analysts revising this week: {int(down)} down, {int(up)} up."
-            if not down:
-                who += " With no reported cuts, an analyst with a high estimate may have dropped coverage."
-        kept.insert(0, {"date": as_of, "type": "estimate", "severity": "critical" if week <= -0.05 else "serious",
-                        "title": f"Earnings estimate down {abs(week) * 100:.1f}%",
-                        "detail": f"The average analyst EPS estimate for {period} fell to {amount} over the past week.{who}",
-                        "change": round(week, 4)})
+    if not _ok(week) or abs(week) < threshold:
+        return kept
+    cut = week < 0
+    kind = "estimate" if cut else "estimate_up"
+    if any(e["type"] == kind and _days(e["date"], as_of) < 7 for e in kept):
+        return kept
+    est, before, period = f.get("eps_estimate"), f.get("eps_estimate_7d"), f.get("eps_period") or "next fiscal year"
+
+    def money(v):
+        return f"-${abs(v):,.2f}" if v < 0 else f"${v:,.2f}"
+    amount = money(est) if _ok(est) else "n/a"
+    if _ok(est) and _ok(before):
+        amount = f"{money(est)} from {money(before)}"
+    if _ok(est) and est < 0:
+        amount += " (a loss)"
+    who = ""
+    down, up = f.get("eps_down_7d"), f.get("eps_up_7d")
+    if _ok(down) and _ok(up):
+        who = f" Analysts revising this week: {int(down)} down, {int(up)} up."
+        if cut and not down:
+            who += " With no reported cuts, an analyst with a high estimate may have dropped coverage."
+        elif not cut and not up:
+            who += " With no reported raises, an analyst with a low estimate may have dropped coverage."
+    big = abs(week) >= 0.05
+    kept.insert(0, {"date": as_of, "type": kind,
+                    "severity": ("critical" if big else "serious") if cut else "good",
+                    "title": f"Earnings estimate {'down' if cut else 'up'} {abs(week) * 100:.1f}%",
+                    "detail": f"The average analyst EPS estimate for {period} {'fell' if cut else 'rose'} to {amount} "
+                              f"over the past week.{who}",
+                    "change": round(week, 4)})
     return kept
