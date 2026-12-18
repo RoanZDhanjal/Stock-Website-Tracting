@@ -67,3 +67,41 @@ def test_feed_keeps_recent_days_newest_first():
     feed = build.alert_feed(stocks, days=20)
     assert [e["severity"] for e in feed] == ["critical", "good"]       # the Dec 2 event is too old
     assert feed[0]["ticker"] == "AAA" and feed[0]["company"] == "A"
+
+
+def _f(week, **kw):
+    return {"eps_rev_7d": week, "eps_estimate": 4.2, "eps_period": "next fiscal year",
+            "eps_up_7d": 1, "eps_down_7d": 6, **kw}
+
+
+def test_estimate_cut_raises_one_alert():
+    [e] = alerts.estimate_events(_f(-0.031), "2026-12-18", [])
+    assert e["type"] == "estimate" and e["date"] == "2026-12-18" and e["severity"] == "serious"
+    assert e["title"] == "Earnings estimate down 3.1%" and "$4.20" in e["detail"] and "6 down, 1 up" in e["detail"]
+    assert "dropped coverage" not in e["detail"]
+    [e] = alerts.estimate_events(_f(-0.15, eps_down_7d=0), "2026-12-18", [])
+    assert "0 down, 1 up" in e["detail"] and "dropped coverage" in e["detail"]
+    assert alerts.estimate_events(_f(-0.08), "2026-12-18", [])[0]["severity"] == "critical"
+    assert alerts.estimate_events(_f(-0.01), "2026-12-18", []) == []     # below the threshold
+    assert alerts.estimate_events(_f(0.05), "2026-12-18", []) == []      # a raise
+    assert alerts.estimate_events({}, "2026-12-18", []) == []            # no estimate data
+
+
+def test_estimate_alerts_carry_over_without_repeating():
+    old = alerts.estimate_events(_f(-0.03), "2026-12-14", [])
+    noise = [{"date": "2026-12-15", "type": "move", "title": "x"}]       # price alerts are rebuilt, not carried
+    # three days later the weekly change still shows the cut: keep the old alert, don't add another
+    assert alerts.estimate_events(_f(-0.03), "2026-12-17", old + noise) == old
+    # a week on, a new cut gets its own alert and the old one is kept
+    later = alerts.estimate_events(_f(-0.04), "2026-12-21", old)
+    assert [e["date"] for e in later] == ["2026-12-21", "2026-12-14"]
+    # a rebuild on the same day replaces that day's alert rather than duplicating it
+    again = alerts.estimate_events(_f(-0.05), "2026-12-21", later)
+    assert [e["date"] for e in again] == ["2026-12-21", "2026-12-14"] and again[0]["severity"] == "critical"
+    # alerts older than 30 days drop off
+    assert alerts.estimate_events(_f(0.0), "2027-01-22", later) == []
+
+
+def test_estimate_alert_for_a_loss_maker():
+    [e] = alerts.estimate_events(_f(-0.04, eps_estimate=-1.17, eps_up_7d=None), "2026-12-18", [])
+    assert "-$1.17 (a loss)" in e["detail"] and "revising" not in e["detail"]

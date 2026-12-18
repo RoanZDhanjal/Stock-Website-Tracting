@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WATCHLIST = ROOT / "data" / "watchlist.csv"
 EXTRA = ROOT / "data" / "extra_tickers.csv"     # popular stocks/ETFs with price history only (for paper portfolios)
 OUT = ROOT / "site" / "data"
+# Where the site is published. Estimate-cut alerts from earlier builds are read back from here.
+SITE_URL = os.environ.get("STOCKSCOPE_SITE_URL", "https://roanzdhanjal.github.io/Stock-Website-Tracting").rstrip("/")
 BENCHMARKS = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "DIA": "Dow Jones", "IWM": "Russell 2000"}
 CHART_YEARS = 5          # price history shipped to the browser
 BACKTEST_YEARS = 10      # history used for the timing backtest
@@ -240,8 +242,8 @@ def short_interest_from_info(info: dict) -> dict:
     }
 
 
-REVISION_KEYS = ("eps_period", "eps_estimate", "eps_rev_30d", "eps_rev_90d", "eps_up_30d", "eps_down_30d",
-                 "eps_rev_breadth")
+REVISION_KEYS = ("eps_period", "eps_estimate", "eps_rev_7d", "eps_rev_30d", "eps_rev_90d", "eps_up_7d", "eps_down_7d",
+                 "eps_up_30d", "eps_down_30d", "eps_rev_breadth")
 
 
 def revisions_from_tables(trend: pd.DataFrame | None, revs: pd.DataFrame | None) -> dict:
@@ -261,9 +263,13 @@ def revisions_from_tables(trend: pd.DataFrame | None, revs: pd.DataFrame | None)
         return num((cur - old) / abs(old)) if _ok(old) and abs(old) >= 0.05 else None
 
     out.update(eps_period="next fiscal year" if period == "+1y" else "this fiscal year",
-               eps_estimate=num(cur, 2), eps_rev_30d=change("30daysago"), eps_rev_90d=change("90daysago"))
+               eps_estimate=num(cur, 2), eps_rev_7d=change("7daysago"), eps_rev_30d=change("30daysago"),
+               eps_rev_90d=change("90daysago"))
     if revs is not None and not getattr(revs, "empty", True) and period in revs.index:
         r = revs.rename(columns=str.lower).loc[period]
+        up7, down7 = r.get("uplast7days"), r.get("downlast7days")
+        if _ok(up7) and _ok(down7):
+            out.update(eps_up_7d=int(up7), eps_down_7d=int(down7))
         up, down = r.get("uplast30days"), r.get("downlast30days")
         if _ok(up) and _ok(down):
             out.update(eps_up_30d=int(up), eps_down_30d=int(down),
@@ -276,6 +282,18 @@ def _ok(x) -> bool:
         return x is not None and not math.isnan(float(x))
     except (TypeError, ValueError):
         return False
+
+
+def previous_alerts(ticker: str) -> list[dict]:
+    """Alerts in the stock's last published data (the live site), so estimate alerts carry over."""
+    import urllib.request
+    try:
+        url = f"{SITE_URL}/data/stocks/{ticker}.json"
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "StockScope-build"}),
+                                    timeout=15) as r:
+            return json.loads(r.read()).get("alerts") or []
+    except Exception:
+        return []
 
 
 def estimate_revisions(ticker: str) -> dict:
@@ -358,7 +376,9 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
 
     insiders = insider_summary(t)
     if hist:
-        evts = sorted(evts + alerts.insider_events(insiders, hist[0]["date"]), key=lambda e: e["date"], reverse=True)
+        evts = evts + alerts.insider_events(insiders, hist[0]["date"])
+    evts = sorted(evts + alerts.estimate_events(f, str(prices.index[-1].date()), previous_alerts(t)),
+                  key=lambda e: e["date"], reverse=True)
 
     sma200 = timing.sma(prices, 200).iloc[-1]
     quote = {
