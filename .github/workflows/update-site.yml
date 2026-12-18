@@ -1,0 +1,49 @@
+name: Refresh data and deploy site
+
+on:
+  schedule:
+    - cron: "17 22 * * 1-5"   # weekdays ~5:17pm New York (after the close)
+  workflow_dispatch:           # "Run workflow" button
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q
+      - run: node --test tests/js/*.test.mjs
+      - name: Build data (Yahoo Finance + SEC 13F)
+        env:
+          # The SEC asks automated tools to identify themselves. Set this repository
+          # variable to "Your Name your@email.com" (Settings > Secrets and variables > Actions > Variables).
+          SEC_USER_AGENT: ${{ vars.SEC_USER_AGENT || 'StockScope research-site contact@example.com' }}
+        run: python -m pipeline.build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
