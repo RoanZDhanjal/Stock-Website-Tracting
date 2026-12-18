@@ -205,7 +205,9 @@
   }
 
   // ---------- screener ----------
+  const cmpSel = new Set();
   const SCREEN_COLS = [
+    { key: null, label: "", cell: (r) => `<input type="checkbox" class="cmp-pick" data-cmp="${F.esc(r.ticker)}" ${cmpSel.has(r.ticker) ? "checked" : ""} aria-label="Select ${F.esc(r.ticker)} to compare" title="Select to compare">` },
     { key: null, label: "", cell: (r) => starBtn(r.ticker) },
     { key: "ticker", label: "Stock", cell: (r) => `${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>` },
     { key: "category", label: "Category", cell: (r) => `<span class="small muted">${F.esc(r.category)}</span>` },
@@ -254,7 +256,8 @@
           <thead><tr>${SCREEN_COLS.map((c) => `<th class="${c.cls || ""} ${c.key ? "sortable" : ""}" data-key="${c.key || ""}" ${c.title ? `title="${c.title}"` : ""}>${c.label}</th>`).join("")}</tr></thead>
           <tbody></tbody></table></div>
       </div>
-      <p class="muted small" style="margin-top:10px">Grades: V = value, G = growth, P = profitability, M = momentum, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
+      <div class="compare-bar"><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
+      <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Grades: V = value, G = growth, P = profitability, M = momentum, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
     document.getElementById("f-cat").value = state.cat;
 
     const val = (r, key) => {
@@ -279,6 +282,7 @@
       document.querySelector("#screen tbody").innerHTML = rows.map((r) => stockRow(r, SCREEN_COLS)).join("")
         || `<tr><td colspan="${SCREEN_COLS.length}" class="muted">No stocks match these filters.</td></tr>`;
       document.getElementById("f-count").textContent = `${rows.length} of ${s.stocks.length} stocks`;
+      if (document.getElementById("cmp-go")) cmpSync();
       document.querySelectorAll("#screen th").forEach((th) => {
         th.classList.toggle("sorted", th.dataset.key === state.sort);
         th.classList.toggle("asc", th.dataset.key === state.sort && state.dir === 1);
@@ -290,6 +294,18 @@
     bind("f-signal", "signal"); bind("f-trend", "trend"); bind("f-quant", "minQuant");
     bind("f-watch", "watch", "change", (e) => e.target.checked);
     document.getElementById("f-reset").addEventListener("click", () => { location.hash = "#/screener?r=" + Date.now(); });
+    const cmpSync = () => {
+      const b = document.getElementById("cmp-go");
+      b.textContent = cmpSel.size >= 2 ? `Compare ${[...cmpSel].join(", ")}` : `Tick ${2 - cmpSel.size} more to compare`;
+      b.href = `#/compare?t=${[...cmpSel].join(",")}`;
+      b.classList.toggle("primary", cmpSel.size >= 2);
+      document.querySelectorAll(".cmp-pick").forEach((c) => { c.disabled = !c.checked && cmpSel.size >= 4; });
+    };
+    document.querySelector("#screen tbody").addEventListener("change", (e) => {
+      const c = e.target.closest(".cmp-pick"); if (!c) return;
+      c.checked ? cmpSel.add(c.dataset.cmp) : cmpSel.delete(c.dataset.cmp);
+      cmpSync();
+    });
     document.querySelector("#screen thead").addEventListener("click", (e) => {
       const th = e.target.closest("th.sortable"); if (!th) return;
       const k = th.dataset.key;
@@ -384,7 +400,8 @@
         <div>
           <div class="muted small"><a href="#/screener?cat=${encodeURIComponent(sh.category)}">${F.esc(sh.category)}</a> · ${F.esc(sh.sector)} · ${F.esc(sh.size)} cap</div>
           <h1>${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span>
-            <a class="btn" href="#/portfolio?buy=${encodeURIComponent(d.ticker)}">+ Paper trade</a></h1>
+            <a class="btn" href="#/portfolio?buy=${encodeURIComponent(d.ticker)}">+ Paper trade</a>
+            <a class="btn" href="#/compare?t=${encodeURIComponent(d.ticker)}">Compare</a></h1>
           <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} today
             <span class="muted small">· close of ${F.esc(q.date)}${d.next_earnings ? ` · next earnings ${F.esc(d.next_earnings)}` : ""}</span></div>
         </div>
@@ -579,6 +596,7 @@
       if (parts[0] === "stock" && parts[1]) await stock(decodeURIComponent(parts[1]).toUpperCase());
       else if (parts[0] === "screener") await screener(params);
       else if (parts[0] === "investors") await investorsPage();
+      else if (parts[0] === "compare") { setNav("compare"); await window.comparePage(app, params); }
       else if (parts[0] === "portfolio") { setNav("portfolio"); await window.portfolioPage(app, params); }
       else if (parts[0] === "learn") learn();
       else if (parts[0] === "method") method();

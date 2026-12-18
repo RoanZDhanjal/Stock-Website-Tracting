@@ -124,7 +124,7 @@
         const v = s.values[i];
         if (v === null || v === undefined) { dots[k].setAttribute("opacity", 0); return; }
         dots[k].setAttribute("cx", x(i)); dots[k].setAttribute("cy", y(v)); dots[k].setAttribute("opacity", 1);
-        rows += `<div><span class="sw" style="background:${s.color}"></span>${s.name}: <b>${opts.yFormat ? opts.yFormat(v) : F.money(v)}</b></div>`;
+        rows += `<div><span class="sw" style="background:${s.color}"></span>${s.name}: <b>${(opts.tipFormat || opts.yFormat || F.money)(v)}</b></div>`;
       });
       tip.innerHTML = `<div class="t-head">${fmtDate(dates[i])}</div>${rows}`;
       tip.style.display = "block";
@@ -177,5 +177,32 @@
     return { bg: `rgb(${rgb.join(",")})`, dark: lum < 0.55 };
   }
 
-  window.Charts = { sparkline, lineChart, radar, sma, divergingColor, niceTicks };
+  /** Several stocks on one radar. items: [{name, factors, color}]. Returns an SVG string. */
+  function radarMulti(items, size = 300) {
+    const keys = Object.keys(items[0].factors);
+    const c = size / 2, R = size / 2 - 40;
+    const ang = (i) => -Math.PI / 2 + (i * 2 * Math.PI) / keys.length;
+    const pt = (i, r) => [c + Math.cos(ang(i)) * r, c + Math.sin(ang(i)) * r];
+    let s = `<svg viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" role="img" aria-label="Factor grades compared">`;
+    for (const ring of [0.25, 0.5, 0.75, 1]) {
+      s += `<polygon points="${keys.map((_, i) => pt(i, R * ring).join(",")).join(" ")}" fill="none" stroke="var(--grid)" stroke-width="1"/>`;
+    }
+    keys.forEach((k, i) => {
+      const [x2, y2] = pt(i, R), [lx, ly] = pt(i, R + 18);
+      s += `<line x1="${c}" y1="${c}" x2="${x2}" y2="${y2}" stroke="var(--grid)" stroke-width="1"/>`;
+      s += `<text x="${lx}" y="${ly + 4}" text-anchor="middle" font-size="11" fill="var(--text-2)">${k[0].toUpperCase() + k.slice(1)}</text>`;
+    });
+    for (const it of items) {
+      const poly = keys.map((k, i) => pt(i, R * Math.max(0.04, (it.factors[k].score ?? 0) / 100)).join(",")).join(" ");
+      s += `<polygon points="${poly}" fill="${it.color}" fill-opacity="0.08" stroke="${it.color}" stroke-width="2" stroke-linejoin="round"/>`;
+      keys.forEach((k, i) => {
+        if (it.factors[k].score == null) return;
+        const [px, py] = pt(i, R * Math.max(0.04, it.factors[k].score / 100));
+        s += `<circle cx="${px}" cy="${py}" r="4" fill="${it.color}" stroke="var(--surface)" stroke-width="2"><title>${it.name} ${k}: ${it.factors[k].grade}</title></circle>`;
+      });
+    }
+    return s + "</svg>";
+  }
+
+  window.Charts = { sparkline, lineChart, radar, radarMulti, sma, divergingColor, niceTicks };
 })();

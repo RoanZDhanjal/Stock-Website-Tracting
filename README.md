@@ -13,6 +13,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Home** | S&P 500 / Nasdaq / Dow / Russell tiles, your starred watchlist, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
 | **Screener** | All 90 stocks, filter by category, size, risk, signal, trend, quant score, or your watchlist; sort any column |
 | **Stock page** | Price chart with 50/200-day averages and stop-loss line; quant rating with a 5-factor radar; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets; insider trades; famous funds holding it; a pre-buy checklist |
+| **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 50-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
 | **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades to test an idea in the past), with stop-loss and sell-target alerts, a chart against "the same money in SPY", category allocation and concentration checks, undo, and several portfolios. One-click presets load the sheet's *Paper Test* and *1% playground* tabs. Saved in the browser (with copy/restore backup). |
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed |
@@ -91,4 +92,3 @@ market closes and deploys `site/` to GitHub Pages. To turn it on:
 
 - Earnings calendar page from `next_earnings`
 - Signal-change alerts: show stocks whose signal changed since yesterday
-- Compare two or three stocks side by side
