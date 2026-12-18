@@ -15,6 +15,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Stock page** | Price chart with 50/200-day averages and stop-loss line; quant rating with a 5-factor radar; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets; insider trades; famous funds holding it; a pre-buy checklist |
 | **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 50-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
 | **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades to test an idea in the past), with stop-loss and sell-target alerts, a chart against "the same money in SPY", category allocation and concentration checks, undo, and several portfolios. One-click presets load the sheet's *Paper Test* and *1% playground* tabs. Saved in the browser (with copy/restore backup). |
+| **Alerts** | What changed across the list, by day: timing-signal changes, golden / death crosses, crossing the 200-day average, RSI above 70 or below 30, moves of 5%+ in a day, new 52-week highs and insider buying. Filter by all stocks / your watchlist / your paper holdings, by period and by type. A "For you" box (and a badge in the nav) flags paper holdings past their stop or target, earnings within a week and recent signal changes on stocks you follow. Stock pages show a 30-day signal strip. |
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed |
 | **Method** | Every formula used on the site |
@@ -37,6 +38,7 @@ data/watchlist.csv       the stock universe (from the Google Sheet)
 pipeline/                Python: fetch data, score, grade, write JSON
   build.py               entry point
   ratings.py             factor grades (A+..F) and 1-5 quant score
+  alerts.py              signal history and alert events, rebuilt from prices
   stock_risk/            risk score, signals, backtest, 13F (copied from Starter-test-Grounds-)
 site/                    the static website (plain HTML/CSS/JS, no build step)
   data/                  generated JSON (summary.json, funds.json, benchmarks.json, stocks/<TICKER>.json)
@@ -91,4 +93,4 @@ market closes and deploys `site/` to GitHub Pages. To turn it on:
 ## Ideas for next steps
 
 - Earnings calendar page from `next_earnings`
-- Signal-change alerts: show stocks whose signal changed since yesterday
+- Email or push delivery for alerts (needs a small server or a scheduled job with mail credentials)

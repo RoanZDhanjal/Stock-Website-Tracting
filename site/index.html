@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>StockScope - growth stock research</title>
-  <meta name="claude:search" content="A stock research website for a curated list of 90 growth stocks, similar to Seeking Alpha, Finviz or Motley Fool. Visitors browse a market overview with a heat map, filter a sortable screener, and open stock pages with price charts, risk scores, A-F factor grades, backtested buy/sell signals, insider trades and superinvestor 13F holdings. Clean light and dark dashboard look.">
+  <meta name="claude:search" content="A stock research website for a curated list of 90 growth stocks, similar to Seeking Alpha, Finviz or Motley Fool. Visitors browse a market overview with a heat map, filter a sortable screener, and open stock pages with price charts, risk scores, A-F factor grades, backtested buy/sell signals with daily signal-change alerts, insider trades and superinvestor 13F holdings. Clean light and dark dashboard look.">
   <meta name="description" content="Free, transparent stock research: risk scores, factor grades, backtested signals and superinvestor holdings for a curated list of growth stocks.">
   <link rel="stylesheet" href="css/style.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23257de0'/%3E%3Cpath d='M6 22l6-7 5 4 9-10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
@@ -20,7 +20,8 @@
         <a href="#/" data-nav="home">Home</a>
         <a href="#/screener" data-nav="screener">Screener</a>
         <a href="#/compare" data-nav="compare">Compare</a>
-        <a href="#/portfolio" data-nav="portfolio">Paper portfolio</a>
+        <a href="#/portfolio" data-nav="portfolio" title="Paper portfolio: practice trading with fake money">Portfolio</a>
+        <a href="#/alerts" data-nav="alerts">Alerts <span class="nav-badge" id="alert-badge" hidden></span></a>
         <a href="#/investors" data-nav="investors">Superinvestors</a>
         <a href="#/learn" data-nav="learn">Learn</a>
         <a href="#/method" data-nav="method">Method</a>
@@ -50,6 +51,7 @@
   <script src="js/content.js"></script>
   <script src="js/portfolio.js"></script>
   <script src="js/compare.js"></script>
+  <script src="js/alerts.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

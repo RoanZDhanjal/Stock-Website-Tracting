@@ -171,6 +171,20 @@ window.METHOD_HTML = `
     <li><b>Stop-loss idea:</b> about two monthly standard deviations below the price, clamped to 8-35%, so volatile stocks get wider stops.</li>
   </ul>
 
+  <h2>Alerts</h2>
+  <p>The timing signal depends only on past prices, so each daily build recomputes it for each of the last 30 closes (using only the prices up to that day) and compares consecutive days.
+    Nothing is stored between runs. An alert is raised when:</p>
+  <ul>
+    <li>the signal differs from the previous close;</li>
+    <li>the 50-day average crosses the 200-day average (golden / death cross), or the price closes on the other side of its 200-day average;</li>
+    <li>the 14-day RSI crosses above 70 or below 30;</li>
+    <li>the stock closes 5% or more up or down in one day, or makes a new 52-week closing high;</li>
+    <li>an insider reports an open-market purchase.</li>
+  </ul>
+  <p>The Alerts page shows the last 20 trading days. "For you" alerts are worked out in your browser: a paper-portfolio holding at or below its stop or at or above its target,
+    earnings within 7 days for stocks you star or hold, and the latest signal change for each of them in the last 5 trading days.
+    Signals near a moving average can flip back and forth for a few days; that is a reason to wait for confirmation, not to trade on every change.</p>
+
   <h2>Backtest</h2>
   <p>Over the last ~10 years each rule decides, at each close, whether to own the stock the next day (no look-ahead). Cash earns 0%, and there are no trading costs or taxes, which
     flatters the strategies that trade often. Compare: buy &amp; hold, own only above the 200-day average, own only while the 50-day is above the 200-day

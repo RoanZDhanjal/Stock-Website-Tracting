@@ -92,6 +92,11 @@
 
   function setNav(name) {
     document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === name));
+    const nav = document.querySelector(".nav"), on = nav.querySelector("a.active");
+    if (on && nav.scrollWidth > nav.clientWidth) {   // mobile: scroll the nav row so the current page is in view
+      const a = on.getBoundingClientRect(), n = nav.getBoundingClientRect();
+      nav.scrollLeft += a.left - n.left - (n.width - a.width) / 2;
+    }
   }
 
   // ---------- pages ----------
@@ -108,6 +113,10 @@
     const owned = [...stocks].filter((r) => r.funds.length).sort((a, b) => b.funds.length - a.funds.length).slice(0, 6);
     const mine = stocks.filter((r) => wl.has(r.ticker));
     const up = stocks.filter((r) => r.change_1d > 0).length;
+    const alertDays = [...new Set((s.alerts || []).map((a) => a.date))].sort().reverse();
+    const latestSig = (s.alerts || []).filter((a) => a.type === "signal" && a.date === alertDays[0]);
+    const recentSig = latestSig.length ? latestSig
+      : (s.alerts || []).filter((a) => a.type === "signal" && alertDays.slice(0, 5).includes(a.date));
 
     const li = (r, right) => `<li><span>${starBtn(r.ticker)} ${link(r.ticker)} <span class="co small">${F.esc(r.company)}</span></span><span>${right}</span></li>`;
 
@@ -140,7 +149,15 @@
           <td>${F.risk(r.risk_level, r.risk_score)}</td><td>${F.signal(r.signal, true)}</td><td class="r">${Charts.sparkline(r.spark, 90, 26)}</td></tr>`).join("")}</tbody>
       </table></div>` : ""}
 
-      <div class="grid cols-3" style="margin-top:20px">
+      <div class="card" style="margin-top:20px">
+        <h2>Signal changes ${latestSig.length ? `on ${Alerts.niceDate(alertDays[0])}` : "this week"} <a class="small" href="#/alerts">All alerts →</a></h2>
+        <p class="card-sub">Stocks whose timing signal changed at the latest close. ${(s.alerts || []).filter((a) => a.date === alertDays[0]).length} alerts in total that day, including crosses, big moves and new highs.</p>
+        ${recentSig.length ? `<ul class="alert-list cols">${recentSig.slice(0, 12).map((a) => Alerts.alertRow(a)).join("")}</ul>
+          ${recentSig.length > 12 ? `<p class="small"><a href="#/alerts?days=1&types=signal">${recentSig.length - 12} more →</a></p>` : ""}`
+          : '<p class="muted">No signal changes in the last week.</p>'}
+      </div>
+
+      <div class="grid cols-3" style="margin-top:16px">
         <div class="card span-2">
           <h2>Top rated <a class="small" href="#/screener">See all →</a></h2>
           <p class="card-sub">Highest overall quant score: value, growth, profitability, momentum and safety, graded against the rest of the list.</p>
@@ -320,6 +337,25 @@
   }
 
   // ---------- stock page ----------
+  /** Last 30 trading days of the timing signal as a strip of cells, plus this stock's recent alerts. */
+  function signalStrip(d) {
+    const h = d.signal_history || [];
+    if (!h.length) return "";
+    const sev = (a) => (a.startsWith("BUY") ? "good" : a.startsWith("AVOID") ? "critical" : a.startsWith("HOLD") || a.includes("BREAKING") ? "serious" : "warning");
+    let since = h.length - 1;
+    while (since > 0 && h[since - 1].action === h[h.length - 1].action) since--;
+    const seen = [...new Set(h.map((x) => x.action))];
+    const recent = (d.alerts || []).slice(0, 4);
+    return `<h3 style="margin-top:16px">Last ${h.length} trading days</h3>
+      <div class="sig-strip" role="img" aria-label="Signal history: ${F.esc(h.map((x) => x.action).filter((a, i, arr) => a !== arr[i - 1]).join(", then "))}">
+        ${h.map((x) => `<span class="cell c-${sev(x.action)}" title="${F.esc(x.date)}: ${F.esc(x.action)} (RSI ${x.rsi})"></span>`).join("")}</div>
+      <div class="range-labels"><span>${Alerts.niceDate(h[0].date)}</span><span>${Alerts.niceDate(h[h.length - 1].date)}</span></div>
+      <div class="legend" style="margin-top:6px">${seen.map((a) => F.signal(a, true)).join(" ")}</div>
+      <p class="small" style="margin-top:6px">${since === 0 ? `Unchanged for at least ${h.length} trading days.` : `Current signal since ${Alerts.niceDate(h[since].date)} · was ${F.signal(h[since - 1].action, true)}`}</p>
+      ${recent.length ? `<ul class="alert-list compact">${recent.map((a) => Alerts.alertRow({ ...a, ticker: d.ticker }, { head: false })).join("")}</ul>
+        <p class="small"><a href="#/alerts?scope=all&days=20">All alerts →</a></p>` : ""}`;
+  }
+
   async function stock(ticker) {
     setNav("");
     let d;
@@ -440,7 +476,8 @@
               ["50-day avg", F.money(sig.sma50)], ["200-day avg", F.money(sig.sma200)], ["From 52-wk high", F.pct(-sig.pct_below_high, 0)],
               ["Stop-loss idea", `${F.money(sig.stop_loss)} <span class="muted small">(-${F.pct(sig.stop_pct, 0, false)})</span>`]])}
             ${sig.add_below ? `<p class="small" style="margin-top:10px">Better entry: pullbacks toward the 50-day average (~${F.money(sig.add_below)}).</p>` : ""}
-            <p class="muted small" style="margin-top:10px">Stop sized to this stock's volatility (about 2 monthly standard deviations).</p>`
+            <p class="muted small" style="margin-top:10px">Stop sized to this stock's volatility (about 2 monthly standard deviations).</p>
+            ${signalStrip(d)}`
             : '<p class="muted">Needs at least 10 months of price history.</p>'}
         </div>
         <div class="card">
@@ -598,10 +635,12 @@
       else if (parts[0] === "investors") await investorsPage();
       else if (parts[0] === "compare") { setNav("compare"); await window.comparePage(app, params); }
       else if (parts[0] === "portfolio") { setNav("portfolio"); await window.portfolioPage(app, params); }
+      else if (parts[0] === "alerts") { setNav("alerts"); await window.alertsPage(app, params); }
       else if (parts[0] === "learn") learn();
       else if (parts[0] === "method") method();
       else await home();
       window.scrollTo(0, 0);
+      window.Alerts.badge();    // watchlist or portfolio may have changed
     } catch (err) {
       console.error(err);
       app.innerHTML = `<h1>Couldn't load data</h1><p class="muted">${F.esc(err.message)}</p>

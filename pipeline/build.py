@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import ratings
+from . import alerts, ratings
 from .stock_risk import data as yfdata
 from .stock_risk import investors, metrics, timing
 from .stock_risk.scoring import TOLERANCE, Fundamentals, score
@@ -35,6 +35,8 @@ OUT = ROOT / "site" / "data"
 BENCHMARKS = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "DIA": "Dow Jones", "IWM": "Russell 2000"}
 CHART_YEARS = 5          # price history shipped to the browser
 BACKTEST_YEARS = 10      # history used for the timing backtest
+ALERT_DAYS = 30          # days of signal history rebuilt for alerts
+FEED_DAYS = 20           # trading days of alerts in summary.json
 
 
 # ---------- helpers ----------
@@ -209,6 +211,7 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
     risk = score(t, five, market, fund)
 
     sig = backtest = None
+    hist, evts = [], []
     try:
         s = timing.current_signals(prices)
         sig = {"price": num(s.price, 2), "sma50": num(s.sma50, 2), "sma200": num(s.sma200, 2),
@@ -219,8 +222,14 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
                      "max_drawdown": num(r.max_drawdown), "time_in_market": num(r.time_in_market),
                      "trades": r.trades} for r in timing.backtest(prices)]
         bt_years = round((len(prices) - 200) / 252, 1)
+        hist = alerts.signal_history(prices, ALERT_DAYS)
+        evts = alerts.events(prices, hist)
     except ValueError:
         bt_years = None
+
+    insiders = insider_summary(t)
+    if hist:
+        evts = sorted(evts + alerts.insider_events(insiders, hist[0]["date"]), key=lambda e: e["date"], reverse=True)
 
     sma200 = timing.sma(prices, 200).iloc[-1]
     quote = {
@@ -253,9 +262,11 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
             "fits": {tol: risk.score <= lim for tol, lim in TOLERANCE.items()},
         },
         "signals": sig,
+        "signal_history": [{k: h[k] for k in ("date", "action", "rsi")} for h in hist],
+        "alerts": evts,
         "backtest": backtest,
         "backtest_years": bt_years,
-        "insiders": insider_summary(t),
+        "insiders": insiders,
         "next_earnings": next_earnings(t),
         "history": {
             "dates": [d.strftime("%Y-%m-%d") for d in five.index],
@@ -278,8 +289,21 @@ def grade_inputs(s: dict) -> dict:
     }
 
 
+def signal_since(hist: list[dict]) -> tuple[str | None, str | None]:
+    """(previous signal, date the current signal started) from a stock's signal history."""
+    if not hist:
+        return None, None
+    cur, since, prev = hist[-1]["action"], hist[0]["date"], None
+    for a, b in zip(reversed(hist[:-1]), reversed(hist[1:])):
+        if a["action"] != cur:
+            since, prev = b["date"], a["action"]
+            break
+    return prev, since
+
+
 def summary_row(s: dict) -> dict:
     f, q, sig = s["fundamentals"], s["quote"], s["signals"] or {}
+    prev, since = signal_since(s.get("signal_history") or [])
     return {
         "ticker": s["ticker"], "name": s["profile"]["name"], "company": s["sheet"]["company"],
         "category": s["sheet"]["category"], "size": s["sheet"]["size"], "sector": s["sheet"]["sector"],
@@ -290,6 +314,7 @@ def summary_row(s: dict) -> dict:
         "analyst_rating": f["analyst_rating"], "projected_growth": s["sheet"]["projected_growth"],
         "risk_score": s["risk"]["score"], "risk_level": s["risk"]["level"],
         "trend": sig.get("trend"), "rsi": sig.get("rsi"), "signal": sig.get("action"),
+        "signal_prev": prev, "signal_since": since,
         "quant": s["grades"]["quant"], "label": s["grades"]["label"],
         "grades": {k: v["grade"] for k, v in s["grades"]["factors"].items()},
         "insider_buys": s["insiders"]["buys"], "next_earnings": s["next_earnings"],
@@ -376,6 +401,19 @@ def build_funds(universe: dict[str, tuple[str, ...]]) -> dict:
 
 # ---------- main ----------
 
+def alert_feed(stocks: list[dict], days: int = FEED_DAYS) -> list[dict]:
+    """Every stock's alert events from the last `days` trading days in one newest-first list."""
+    dates = sorted({h["date"] for s in stocks for h in s.get("signal_history", [])})
+    if not dates:
+        return []
+    cutoff = dates[-days] if len(dates) >= days else dates[0]
+    feed = [{**e, "ticker": s["ticker"], "company": s["sheet"]["company"], "category": s["sheet"]["category"]}
+            for s in stocks for e in s.get("alerts", []) if e["date"] >= cutoff]
+    order = {"critical": 0, "serious": 1, "warning": 2, "good": 3}
+    feed.sort(key=lambda e: (e["date"], -order.get(e["severity"], 4)), reverse=True)
+    return feed
+
+
 def build(only: list[str] | None = None, with_funds: bool = True, workers: int = 4) -> int:
     rows = load_watchlist()
     if only:
@@ -442,6 +480,7 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
         "benchmarks": bench,
         "categories": list(dict.fromkeys(r["category"] for r in rows)),
         "stocks": [summary_row(s) for s in ranked],
+        "alerts": alert_feed(ranked),
         "errors": errors,
     }
     with open(OUT / "summary.json", "w") as fh:

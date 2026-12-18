@@ -474,4 +474,6 @@
       window.portfolioPage(app, new URLSearchParams());
     });
   }
+  // read-only helpers for the Alerts page
+  window.Paper = { loadState, replay };
 })();
