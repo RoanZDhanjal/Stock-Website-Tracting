@@ -151,11 +151,13 @@ window.METHOD_HTML = `
     for each metric we take its percentile rank (100 = best on the list), average the ranks inside each factor, and convert to a letter
     (A+ is the 92nd percentile or above, F is below the 10th).</p>
   <table><thead><tr><th>Factor</th><th>Metrics (better is…)</th><th>Weight</th></tr></thead><tbody>
-    <tr><td>Value</td><td>Forward P/E (lower), price/sales (lower), PEG (lower), analyst target upside (higher). Negative ratios from losses are ignored.</td><td>20%</td></tr>
-    <tr><td>Growth</td><td>Revenue growth, earnings growth (latest quarter vs a year ago), projected growth from the research list (all higher)</td><td>25%</td></tr>
+    <tr><td>Value</td><td>Forward P/E (lower), price/sales (lower), PEG (lower), analyst target upside (higher). Negative ratios from losses are ignored.</td><td>15%</td></tr>
+    <tr><td>Growth</td><td>Revenue growth, earnings growth (latest quarter vs a year ago), projected growth from the research list (all higher)</td><td>20%</td></tr>
     <tr><td>Profitability</td><td>Gross, operating and net margin, return on equity, free-cash-flow margin (all higher)</td><td>20%</td></tr>
     <tr><td>Momentum</td><td>3-, 6- and 12-month price change, distance above the 200-day average (all higher)</td><td>15%</td></tr>
-    <tr><td>Safety</td><td>Risk score (lower), debt/equity (lower)</td><td>20%</td></tr>
+    <tr><td>Revisions</td><td>How analysts' earnings-per-share estimate for next fiscal year changed over 30 and 90 days, and analysts raising minus cutting over 30 days, as a share of all changes (all higher).
+      Professional quant models weight this heavily: stocks tend to follow the direction of estimate changes.</td><td>15%</td></tr>
+    <tr><td>Safety</td><td>Risk score (lower), debt/equity (lower), share of the float sold short (lower)</td><td>15%</td></tr>
   </tbody></table>
   <p>The quant score is the weighted average percentile mapped onto 1-5: <b>4.5+</b> top rated, <b>3.5+</b> above average, <b>2.5+</b> average, <b>1.5+</b> below average.
     A stock needs at least three graded factors to get a score. Because grades are relative, a "C" here can still be a fine company. It just looks
@@ -202,7 +204,7 @@ window.METHOD_HTML = `
   <h2>Compared with the big sites</h2>
   <table><thead><tr><th>Site</th><th>Their signature feature</th><th>Our version</th></tr></thead><tbody>
     <tr><td>Motley Fool</td><td>Monthly picks scored against the S&amp;P 500</td><td>Benchmarks on every page; thesis and main risk for each stock</td></tr>
-    <tr><td>Seeking Alpha</td><td>Quant rating from factor grades</td><td>Quant score + five open-formula factor grades</td></tr>
+    <tr><td>Seeking Alpha</td><td>Quant rating from factor grades</td><td>Quant score + six open-formula factor grades</td></tr>
     <tr><td>Zacks</td><td>Zacks Rank 1-5</td><td>One headline score with its formula shown</td></tr>
     <tr><td>Morningstar</td><td>Fair value, moat, star rating</td><td>Analyst target range; moat questions in the checklist</td></tr>
     <tr><td>Simply Wall St</td><td>Snowflake chart</td><td>Factor radar on each stock</td></tr>
