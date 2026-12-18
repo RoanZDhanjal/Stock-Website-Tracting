@@ -139,7 +139,7 @@ window.METHOD_HTML = `
 
   <h2>Where the data comes from</h2>
   <ul>
-    <li><b>The stock list</b> is StockScope's 2026-2027 high-growth research list: 90 companies in 11 categories, each with a growth driver,
+    <li><b>The stock list</b> is StockScope's 2026-2027 high-growth research list (a Google Sheet the build reads each day): about 90 companies in a dozen categories, each with a growth driver,
       a forecast, the main risk and the source (TIKR, Zacks, Morningstar, Motley Fool, U.S. News, Simply Wall St and others).</li>
     <li><b>Prices and fundamentals</b> come from Yahoo Finance through the free <code>yfinance</code> library, refreshed each weekday after the close.</li>
     <li><b>Fund holdings</b> come from SEC EDGAR 13F filings for 13 well-known funds.</li>

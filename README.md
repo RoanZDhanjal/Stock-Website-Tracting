@@ -11,7 +11,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | Page | What it shows |
 | --- | --- |
 | **Home** | S&P 500 / Nasdaq / Dow / Russell tiles, your starred watchlist, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
-| **Screener** | All 90 stocks, filter by category, size, risk, signal, trend, quant score, or your watchlist; sort any column |
+| **Screener** | Every stock on the research list, filter by category, size, risk, signal, trend, quant score, or your watchlist; sort any column |
 | **Stock page** | Price chart with 50/200-day averages and stop-loss line; quant rating with a 5-factor radar; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets; insider trades; famous funds holding it; a pre-buy checklist |
 | **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 50-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
 | **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades), with stop-loss and target alerts, a chart against "the same money in SPY", allocation and concentration checks, undo, and several portfolios. **Import your own** from a CSV file, cells pasted from Google Sheets or Excel, or a Google Sheets link that re-syncs each time you open it; trade lists and holdings snapshots both work, with a downloadable template. Export trades as CSV. Covers the 90 researched stocks plus about 175 popular stocks and ETFs (`data/extra_tickers.csv`). Saved in the visitor's browser only. |
@@ -23,8 +23,9 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 
 ## Where it comes from
 
-- **Stock list:** `data/watchlist.csv`, exported from the *Projected High-Growth Stocks 2026-2027*
-  Google Sheet (Growth Stocks tab). Edit this file to add or remove stocks.
+- **Stock list:** the [StockScope - Growth Stocks](https://docs.google.com/spreadsheets/d/1LJ5hqz4PP2LxoSNy3hwX12adKTFrJHwP-WONvko6StA/edit)
+  Google Sheet (Growth Stocks tab). Every build downloads it, so the site follows the sheet. See
+  [Adding or removing companies](#adding-or-removing-companies).
 - **Analysis code:** `pipeline/stock_risk/` is copied from the `stock_risk` package in the
   Starter-test-Grounds- repo (commit `984adfa`): risk score, timing signals, backtest, 13F parsing.
   `pipeline/ratings.py` adds the factor grades and quant score; `pipeline/build.py` fetches data
@@ -35,7 +36,8 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 ## Layout
 
 ```
-data/watchlist.csv       the researched stock list
+data/watchlist_sheet.json which Google Sheet holds the research list
+data/watchlist.csv       backup copy of that list, used if the sheet can't be read
 data/extra_tickers.csv   popular stocks/ETFs priced for paper portfolios (no ratings)
 pipeline/                Python: fetch data, score, grade, write JSON
   build.py               entry point
@@ -49,6 +51,25 @@ tests/                   pytest; tests/js/ has Node tests for the importer
 .github/workflows/       weekday data refresh + GitHub Pages deploy
 ```
 
+## Adding or removing companies
+
+Edit the [Growth Stocks sheet](https://docs.google.com/spreadsheets/d/1LJ5hqz4PP2LxoSNy3hwX12adKTFrJHwP-WONvko6StA/edit):
+add a row with at least a **Ticker** (the Yahoo Finance symbol, e.g. `BRK-B`) and a **Company**, or
+delete a row. Fill in the other columns if you like; a blank Category shows as "Other", and
+Projected growth is a plain percent number (`107` or `107%`).
+
+- The site picks the change up at the next weekday build (about 5:17pm New York time). To update
+  it now, open the repository's **Actions** tab, choose **Refresh data and deploy site** and press
+  **Run workflow**. It takes 5-10 minutes.
+- Keep the header row as it is. Columns can be moved, but the build finds them by their names.
+- The sheet must stay shared as **Anyone with the link can view**: the build reads it without
+  signing in. Anyone with the link can see it, but only you can edit it.
+- If the sheet can't be read, the build uses the backup copy in `data/watchlist.csv` and the
+  Actions run shows a yellow warning. A ticker Yahoo has no data for is skipped and listed in the
+  run's log.
+- To refresh the backup copy from the sheet: `python -m pipeline.sheet --save`, then commit
+  `data/watchlist.csv`.
+
 ## Run it locally
 
 Install Python 3.11+ and the requirements:
@@ -57,7 +78,7 @@ Install Python 3.11+ and the requirements:
 pip install -r requirements.txt
 ```
 
-Refresh the data (about 5 minutes for all 90 stocks and 13 funds):
+Refresh the data (about 5 minutes for ~90 stocks and 13 funds):
 
 ```bash
 SEC_USER_AGENT="Your Name you@example.com" python -m pipeline.build
@@ -68,6 +89,8 @@ For a quick test on a few stocks without the SEC downloads:
 ```bash
 python -m pipeline.build --only NVDA AMD MU --no-funds
 ```
+
+Add `--no-sheet` to use `data/watchlist.csv` instead of the Google Sheet.
 
 Serve the site and open http://localhost:8000:
 
