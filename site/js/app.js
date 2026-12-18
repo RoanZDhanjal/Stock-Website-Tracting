@@ -1,0 +1,595 @@
+/* StockScope single-page app: hash router + pages. Data comes from static JSON built by
+   pipeline/build.py, so the site can be hosted anywhere (GitHub Pages, any static host). */
+(function () {
+  const app = document.getElementById("app");
+  const cache = {};
+  const WL_KEY = "stockscope.watchlist";
+  const FACTOR_NAMES = { value: "Value", growth: "Growth", profitability: "Profitability", momentum: "Momentum", safety: "Safety" };
+
+  // ---------- data ----------
+  async function load(path) {
+    if (!cache[path]) {
+      cache[path] = fetch(path, { cache: "no-cache" }).then((r) => {
+        if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+        return r.json();
+      });
+    }
+    return cache[path];
+  }
+  const summary = () => load("data/summary.json");
+
+  // ---------- watchlist (stored in this browser only) ----------
+  const watchlist = {
+    get() { try { return new Set(JSON.parse(localStorage.getItem(WL_KEY) || "[]")); } catch { return new Set(); } },
+    toggle(t) {
+      const s = this.get();
+      s.has(t) ? s.delete(t) : s.add(t);
+      localStorage.setItem(WL_KEY, JSON.stringify([...s]));
+      return s.has(t);
+    },
+  };
+  function starBtn(t) {
+    const on = watchlist.get().has(t);
+    return `<button class="star ${on ? "on" : ""}" data-star="${F.esc(t)}" aria-pressed="${on}" title="${on ? "Remove from" : "Add to"} my watchlist">${on ? "★" : "☆"}</button>`;
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-star]");
+    if (!b) return;
+    e.preventDefault();
+    const on = watchlist.toggle(b.dataset.star);
+    document.querySelectorAll(`[data-star="${b.dataset.star}"]`).forEach((x) => {
+      x.classList.toggle("on", on); x.textContent = on ? "★" : "☆"; x.setAttribute("aria-pressed", on);
+    });
+  });
+
+  // ---------- theme ----------
+  const themeBtn = document.getElementById("theme-toggle");
+  const savedTheme = localStorage.getItem("stockscope.theme");
+  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  themeBtn.addEventListener("click", () => {
+    const dark = document.documentElement.dataset.theme
+      ? document.documentElement.dataset.theme === "dark"
+      : matchMedia("(prefers-color-scheme: dark)").matches;
+    const next = dark ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem("stockscope.theme", next);
+    route(); // redraw charts with the new colors
+  });
+
+  // ---------- search ----------
+  summary().then((s) => {
+    document.getElementById("search-list").innerHTML = s.stocks
+      .map((r) => `<option value="${F.esc(r.ticker)}">${F.esc(r.company)}</option>`).join("");
+    document.getElementById("footer-meta").textContent =
+      `Data as of ${s.as_of} market close (built ${s.generated}). Sources: Yahoo Finance via yfinance, SEC EDGAR 13F filings, and the "Projected High-Growth Stocks 2026-2027" research list.`;
+  }).catch(() => {});
+  document.getElementById("search").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = document.getElementById("search-input").value.trim().toLowerCase();
+    if (!q) return;
+    const s = await summary();
+    const hit = s.stocks.find((r) => r.ticker.toLowerCase() === q)
+      || s.stocks.find((r) => r.company.toLowerCase().includes(q) || (r.name || "").toLowerCase().includes(q));
+    location.hash = hit ? `#/stock/${hit.ticker}` : `#/screener?q=${encodeURIComponent(q)}`;
+    document.getElementById("search-input").value = "";
+  });
+
+  // ---------- shared bits ----------
+  const link = (t) => `<a class="tkr" href="#/stock/${encodeURIComponent(t)}">${F.esc(t)}</a>`;
+  const quantCell = (q) => (F.ok(q) ? `<span class="num"><b>${q.toFixed(2)}</b></span>` : '<span class="muted">—</span>');
+
+  function quantBlock(g) {
+    if (!g || !F.ok(g.quant)) return '<p class="muted">Not enough data to rate.</p>';
+    return `<div class="quant"><div class="quant-num">${g.quant.toFixed(2)}</div>
+      <div style="flex:1"><div><b>${F.esc(g.label)}</b> <span class="muted small">· rank ${g.rank} of ${g.out_of}</span></div>
+      <div class="quant-bar" role="img" aria-label="Quant score ${g.quant.toFixed(2)} out of 5"><span style="width:${((g.quant - 1) / 4) * 100}%"></span></div>
+      <div class="muted small">1 = bottom of the list · 5 = top</div></div></div>`;
+  }
+
+  function stockRow(r, cols) {
+    return `<tr>${cols.map((c) => `<td class="${c.cls || ""}">${c.cell(r)}</td>`).join("")}</tr>`;
+  }
+
+  function setNav(name) {
+    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === name));
+  }
+
+  // ---------- pages ----------
+  async function home() {
+    setNav("home");
+    const s = await summary();
+    const stocks = s.stocks;
+    const wl = watchlist.get();
+    const by = (k, dir = -1) => [...stocks].filter((r) => F.ok(r[k])).sort((a, b) => dir * (a[k] - b[k]));
+    const top = stocks.filter((r) => F.ok(r.quant)).slice(0, 8);
+    const gainers = by("change_1d").slice(0, 5), losers = by("change_1d", 1).slice(0, 5);
+    const dips = stocks.filter((r) => r.signal === "BUY THE DIP");
+    const insiders = stocks.filter((r) => r.insider_buys > 0).sort((a, b) => b.insider_buys - a.insider_buys);
+    const owned = [...stocks].filter((r) => r.funds.length).sort((a, b) => b.funds.length - a.funds.length).slice(0, 6);
+    const mine = stocks.filter((r) => wl.has(r.ticker));
+    const up = stocks.filter((r) => r.change_1d > 0).length;
+
+    const li = (r, right) => `<li><span>${starBtn(r.ticker)} ${link(r.ticker)} <span class="co small">${F.esc(r.company)}</span></span><span>${right}</span></li>`;
+
+    app.innerHTML = `
+      <section class="hero">
+        <h1>Growth-stock research you can check</h1>
+        <p>${stocks.length} researched growth stocks, each with a 1-10 risk score, A-F factor grades,
+        backtested buy/sell signals and what famous investors own. Every formula is on the
+        <a href="#/method">Method</a> page. Prices as of the ${F.esc(s.as_of)} close.</p>
+      </section>
+
+      <div class="grid cols-4">
+        ${s.benchmarks.map((b) => `
+          <div class="card tile">
+            <span class="label">${F.esc(b.name)} <span class="muted">(${b.ticker})</span></span>
+            <div class="bench"><div><div class="value">${F.money(b.price)}</div>
+              <div class="delta">${F.delta(b.change_1d, 2)} today · ${F.pct(b.change_ytd)} YTD</div></div>
+              ${Charts.sparkline(b.spark)}</div>
+          </div>`).join("")}
+      </div>
+
+      <p class="muted small" style="margin-top:10px">${up} of ${stocks.length} watchlist stocks rose today. Sparklines show the last 3 months.</p>
+
+      ${mine.length ? `
+      <h2 class="section-title">My watchlist <a class="small" href="#/screener?watch=1">Open in screener →</a></h2>
+      <div class="card table-wrap"><table>
+        <thead><tr><th></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant</th><th>Risk</th><th>Signal</th><th class="r">3M</th></tr></thead>
+        <tbody>${mine.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
+          <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
+          <td>${F.risk(r.risk_level, r.risk_score)}</td><td>${F.signal(r.signal, true)}</td><td class="r">${Charts.sparkline(r.spark, 90, 26)}</td></tr>`).join("")}</tbody>
+      </table></div>` : ""}
+
+      <div class="grid cols-3" style="margin-top:20px">
+        <div class="card span-2">
+          <h2>Top rated <a class="small" href="#/screener">See all →</a></h2>
+          <p class="card-sub">Highest overall quant score: value, growth, profitability, momentum and safety, graded against the rest of the list.</p>
+          <div class="table-wrap"><table>
+            <thead><tr><th></th><th>Stock</th><th class="r">Quant</th><th>V</th><th>G</th><th>P</th><th>M</th><th>S</th><th>Signal</th></tr></thead>
+            <tbody>${top.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
+              <td class="r">${quantCell(r.quant)}</td>${Object.keys(FACTOR_NAMES).map((k) => `<td>${F.grade(r.grades[k])}</td>`).join("")}
+              <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
+          </table></div>
+        </div>
+        <div class="card">
+          <h2>Today's biggest moves</h2>
+          <p class="card-sub">Up</p>
+          <ul class="mini-list">${gainers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul>
+          <p class="card-sub" style="margin-top:12px">Down</p>
+          <ul class="mini-list">${losers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="chart-controls"><h2 style="margin:0">Heat map by category</h2>
+          <div class="seg" id="heat-range">${[["change_1d", "1 day"], ["change_5d", "1 week"], ["change_1m", "1 month"], ["change_ytd", "YTD"]]
+            .map(([k, l], i) => `<button data-k="${k}" class="${i === 0 ? "on" : ""}">${l}</button>`).join("")}</div></div>
+        <div class="heat-scale" id="heat-scale"></div>
+        <div class="heat" id="heat" style="margin-top:10px"></div>
+      </div>
+
+      <div class="grid cols-3" style="margin-top:16px">
+        <div class="card"><h2>Buy-the-dip setups</h2>
+          <p class="card-sub">Uptrend (above the 200-day average) with a short-term pullback (RSI under 40).</p>
+          ${dips.length ? `<ul class="mini-list">${dips.map((r) => li(r, `<span class="num small">RSI ${F.num(r.rsi, 0)}</span>`)).join("")}</ul>` : '<p class="muted">None today.</p>'}</div>
+        <div class="card"><h2>Insiders buying</h2>
+          <p class="card-sub">Open-market purchases by executives or directors in the last 6 months, one of the more meaningful signals.</p>
+          ${insiders.length ? `<ul class="mini-list">${insiders.slice(0, 8).map((r) => li(r, `<span class="small">${r.insider_buys} buy${r.insider_buys > 1 ? "s" : ""}</span>`)).join("")}</ul>` : '<p class="muted">No open-market insider buying.</p>'}</div>
+        <div class="card"><h2>Superinvestor favorites <a class="small" href="#/investors">All funds →</a></h2>
+          <p class="card-sub">Watchlist stocks held by the most of the 13 tracked funds (latest 13F filings).</p>
+          <ul class="mini-list">${owned.map((r) => li(r, `<span class="small">${r.funds.length} fund${r.funds.length > 1 ? "s" : ""}</span>`)).join("")}</ul></div>
+      </div>`;
+
+    const drawHeat = (key) => {
+      const groups = s.categories.map((c) => [c, stocks.filter((r) => r.category === c)]);
+      const lim = key === "change_1d" ? 0.04 : key === "change_5d" ? 0.08 : key === "change_1m" ? 0.15 : 0.5;
+      document.getElementById("heat").innerHTML = groups.map(([c, rs]) => {
+        const avg = rs.reduce((a, r) => a + (r[key] || 0), 0) / (rs.length || 1);
+        return `<div class="heat-group"><h3>${F.esc(c)} <span class="num">${F.pct(avg)}</span> avg</h3><div class="heat-tiles">
+          ${[...rs].sort((a, b) => (b.market_cap || 0) - (a.market_cap || 0)).map((r) => {
+            const col = Charts.divergingColor(r[key], lim);
+            return `<a class="heat-tile ${col.dark ? "dark-ink" : ""}" style="background:${col.bg}" href="#/stock/${r.ticker}" title="${F.esc(r.company)}: ${F.pct(r[key])}">
+              <b>${F.esc(r.ticker)}</b><span>${F.pct(r[key])}</span></a>`;
+          }).join("")}</div></div>`;
+      }).join("");
+      const lo = Charts.divergingColor(-lim, lim).bg, mid = Charts.divergingColor(0, lim).bg, hi = Charts.divergingColor(lim, lim).bg;
+      document.getElementById("heat-scale").innerHTML =
+        `<span class="num">${F.pct(-lim, 0)} or less</span><span class="ramp" style="background:linear-gradient(90deg,${lo},${mid},${hi})"></span><span class="num">${F.pct(lim, 0)} or more</span><span>· tiles sorted by company size</span>`;
+    };
+    drawHeat("change_1d");
+    document.getElementById("heat-range").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      document.querySelectorAll("#heat-range button").forEach((x) => x.classList.toggle("on", x === b));
+      drawHeat(b.dataset.k);
+    });
+  }
+
+  // ---------- screener ----------
+  const SCREEN_COLS = [
+    { key: null, label: "", cell: (r) => starBtn(r.ticker) },
+    { key: "ticker", label: "Stock", cell: (r) => `${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>` },
+    { key: "category", label: "Category", cell: (r) => `<span class="small muted">${F.esc(r.category)}</span>` },
+    { key: "price", label: "Price", cls: "r", cell: (r) => `<span class="num">${F.money(r.price)}</span>` },
+    { key: "change_1d", label: "1D", cls: "r", cell: (r) => F.delta(r.change_1d) },
+    { key: "change_1m", label: "1M", cls: "r", cell: (r) => F.delta(r.change_1m) },
+    { key: "change_ytd", label: "YTD", cls: "r", cell: (r) => F.delta(r.change_ytd) },
+    { key: "quant", label: "Quant", cls: "r", cell: (r) => quantCell(r.quant) },
+    ...Object.entries(FACTOR_NAMES).map(([k, l]) => ({ key: "g_" + k, label: l[0], title: l, cell: (r) => F.grade(r.grades[k]) })),
+    { key: "risk_score", label: "Risk", cell: (r) => F.risk(r.risk_level, r.risk_score) },
+    { key: "signal", label: "Signal", cell: (r) => F.signal(r.signal, true) },
+    { key: "forward_pe", label: "Fwd P/E", cls: "r", cell: (r) => `<span class="num">${F.ratio(r.forward_pe)}</span>` },
+    { key: "revenue_growth", label: "Rev. growth", cls: "r", cell: (r) => F.delta(r.revenue_growth, 0) },
+    { key: "projected_growth", label: "Proj. growth", cls: "r", cell: (r) => (F.ok(r.projected_growth) ? `<span class="num">${F.pct(r.projected_growth, 0)}</span>` : '<span class="muted">—</span>') },
+    { key: "analyst_upside", label: "Target upside", cls: "r", cell: (r) => F.delta(r.analyst_upside, 0) },
+    { key: "market_cap", label: "Mkt cap", cls: "r", cell: (r) => `<span class="num">${F.compact(r.market_cap)}</span>` },
+  ];
+  const GRADE_ORDER = ["A+", "A", "A-", "B+", "B", "B-", "C+", "C", "C-", "D+", "D", "D-", "F"];
+
+  async function screener(params) {
+    setNav("screener");
+    const s = await summary();
+    const state = {
+      q: params.get("q") || "", cat: params.get("cat") || "", size: "", risk: "", signal: "", trend: "",
+      minQuant: "", watch: params.get("watch") === "1", sort: "quant", dir: -1,
+    };
+    const opts = (vals) => vals.map((v) => `<option value="${F.esc(v)}">${F.esc(v)}</option>`).join("");
+    const signals = [...new Set(s.stocks.map((r) => r.signal).filter(Boolean))];
+    app.innerHTML = `
+      <h1>Stock screener</h1>
+      <p class="muted">Filter and sort the full research list. Click a column to sort; ★ adds a stock to your watchlist (saved in this browser).</p>
+      <div class="card">
+        <div class="filters">
+          <input type="search" id="f-q" placeholder="Ticker or company" value="${F.esc(state.q)}">
+          <select id="f-cat"><option value="">All categories</option>${opts(s.categories)}</select>
+          <select id="f-size"><option value="">Any size</option>${opts(["Mega", "Large", "Mid", "Small"])}</select>
+          <select id="f-risk"><option value="">Any risk</option>${opts(["Low", "Medium", "High"])}</select>
+          <select id="f-signal"><option value="">Any signal</option>${opts(signals)}</select>
+          <select id="f-trend"><option value="">Any trend</option>${opts(["UP", "MIXED", "DOWN"])}</select>
+          <select id="f-quant"><option value="">Any quant score</option><option value="4">4.0+</option><option value="3.5">3.5+</option><option value="3">3.0+</option></select>
+          <label><input type="checkbox" id="f-watch" ${state.watch ? "checked" : ""}> My watchlist only</label>
+          <button class="seg" id="f-reset" style="padding:6px 12px;cursor:pointer;background:var(--surface);color:var(--text-2)">Reset</button>
+          <span class="muted small" id="f-count" style="margin-left:auto"></span>
+        </div>
+        <div class="table-wrap" style="max-height:70vh"><table id="screen">
+          <thead><tr>${SCREEN_COLS.map((c) => `<th class="${c.cls || ""} ${c.key ? "sortable" : ""}" data-key="${c.key || ""}" ${c.title ? `title="${c.title}"` : ""}>${c.label}</th>`).join("")}</tr></thead>
+          <tbody></tbody></table></div>
+      </div>
+      <p class="muted small" style="margin-top:10px">Grades: V = value, G = growth, P = profitability, M = momentum, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
+    document.getElementById("f-cat").value = state.cat;
+
+    const val = (r, key) => {
+      if (key.startsWith("g_")) { const g = r.grades[key.slice(2)]; return g ? GRADE_ORDER.length - GRADE_ORDER.indexOf(g) : null; }
+      return r[key];
+    };
+    const draw = () => {
+      const wl = watchlist.get();
+      const q = state.q.toLowerCase();
+      let rows = s.stocks.filter((r) =>
+        (!q || r.ticker.toLowerCase().includes(q) || r.company.toLowerCase().includes(q) || (r.sector || "").toLowerCase().includes(q)) &&
+        (!state.cat || r.category === state.cat) && (!state.size || r.size === state.size) &&
+        (!state.risk || r.risk_level === state.risk) && (!state.signal || r.signal === state.signal) &&
+        (!state.trend || r.trend === state.trend) && (!state.minQuant || (r.quant || 0) >= +state.minQuant) &&
+        (!state.watch || wl.has(r.ticker)));
+      rows.sort((a, b) => {
+        const x = val(a, state.sort), y = val(b, state.sort);
+        if (x === null || x === undefined) return 1;
+        if (y === null || y === undefined) return -1;
+        return typeof x === "string" ? state.dir * x.localeCompare(y) : state.dir * (x - y);
+      });
+      document.querySelector("#screen tbody").innerHTML = rows.map((r) => stockRow(r, SCREEN_COLS)).join("")
+        || `<tr><td colspan="${SCREEN_COLS.length}" class="muted">No stocks match these filters.</td></tr>`;
+      document.getElementById("f-count").textContent = `${rows.length} of ${s.stocks.length} stocks`;
+      document.querySelectorAll("#screen th").forEach((th) => {
+        th.classList.toggle("sorted", th.dataset.key === state.sort);
+        th.classList.toggle("asc", th.dataset.key === state.sort && state.dir === 1);
+      });
+    };
+    const bind = (id, key, ev = "change", get = (e) => e.target.value) =>
+      document.getElementById(id).addEventListener(ev, (e) => { state[key] = get(e); draw(); });
+    bind("f-q", "q", "input"); bind("f-cat", "cat"); bind("f-size", "size"); bind("f-risk", "risk");
+    bind("f-signal", "signal"); bind("f-trend", "trend"); bind("f-quant", "minQuant");
+    bind("f-watch", "watch", "change", (e) => e.target.checked);
+    document.getElementById("f-reset").addEventListener("click", () => { location.hash = "#/screener?r=" + Date.now(); });
+    document.querySelector("#screen thead").addEventListener("click", (e) => {
+      const th = e.target.closest("th.sortable"); if (!th) return;
+      const k = th.dataset.key;
+      state.dir = state.sort === k ? -state.dir : (["ticker", "category", "signal", "risk_score", "forward_pe"].includes(k) ? 1 : -1);
+      state.sort = k; draw();
+    });
+    document.addEventListener("click", function onStar(e) {
+      if (!document.getElementById("screen")) return document.removeEventListener("click", onStar);
+      if (state.watch && e.target.closest("[data-star]")) draw();
+    });
+    draw();
+  }
+
+  // ---------- stock page ----------
+  async function stock(ticker) {
+    setNav("");
+    let d;
+    try { d = await load(`data/stocks/${encodeURIComponent(ticker)}.json`); }
+    catch {
+      app.innerHTML = `<h1>${F.esc(ticker)}</h1><p>This stock isn't on the research list yet. Add it to <code>data/watchlist.csv</code> and rebuild the data.</p><p><a href="#/screener">Back to the screener</a></p>`;
+      return;
+    }
+    const q = d.quote, f = d.fundamentals, sh = d.sheet, sig = d.signals, rk = d.risk, g = d.grades;
+    const price = q.price;
+
+    const factorBars = Object.entries(FACTOR_NAMES).map(([k, l]) => {
+      const x = g.factors[k];
+      return `<div class="factor-row"><span>${l}</span><div class="bar-track"><div class="bar-fill" style="width:${x.score ?? 0}%;background:var(--series-1)"></div></div>${F.grade(x.grade)}</div>`;
+    }).join("");
+
+    const RISK_LABELS = { volatility: ["Volatility", (v) => F.pct(v, 0, false) + "/yr"], max_drawdown: ["Worst drop (5y)", (v) => F.pct(v, 0)],
+      beta: ["Beta vs S&P 500", (v) => F.num(v, 2)], sharpe: ["Sharpe ratio", (v) => F.num(v, 2)], debt_to_equity: ["Debt / equity", (v) => F.num(v, 2)],
+      pe_ratio: ["P/E", (v) => F.num(v, 1)], profit_margin: ["Profit margin", (v) => F.pct(v, 0)], revenue_growth: ["Revenue growth", (v) => F.pct(v, 0)] };
+    const riskRows = Object.entries(RISK_LABELS).map(([k, [l, fmt]]) => {
+      const p = rk.points[k], v = rk.values[k];
+      if (!F.ok(p)) return "";
+      const color = p <= 3.5 ? "var(--good)" : p <= 6 ? "var(--warning)" : "var(--critical)";
+      return `<div class="factor-row" style="grid-template-columns:140px 1fr 70px"><span>${l}</span>
+        <div class="bar-track" title="${p.toFixed(1)} of 10 risk points"><div class="bar-fill" style="width:${p * 10}%;background:${color}"></div></div>
+        <span class="num small r" style="text-align:right">${fmt(v)}</span></div>`;
+    }).join("");
+
+    const hold = d.backtest && d.backtest[0];
+    const btRows = (d.backtest || []).map((r) => `<tr><td>${F.esc(r.name)}</td><td class="r">${F.delta(r.annual_return)}</td>
+      <td class="r num">${F.pct(r.max_drawdown, 0)}</td><td class="r num" title="In the market ${F.pct(r.time_in_market, 0, false)} of the time">${r.trades}</td></tr>`).join("");
+    let btNote = "";
+    if (hold) {
+      const best = d.backtest.reduce((a, b) => (b.annual_return > a.annual_return ? b : a));
+      const safest = d.backtest.reduce((a, b) => (b.max_drawdown > a.max_drawdown ? b : a));
+      btNote = best === hold ? "Buy &amp; hold beat every timing strategy on return." : `"${F.esc(best.name)}" beat buy &amp; hold on return.`;
+      if (safest !== hold) btNote += ` "${F.esc(safest.name)}" had the smallest worst drop (${F.pct(safest.max_drawdown, 0)} vs ${F.pct(hold.max_drawdown, 0)}).`;
+    }
+
+    const tgt = [f.analyst_target_low, f.analyst_target_mean, f.analyst_target_high, price, f.fifty_two_week_low, f.fifty_two_week_high].filter(F.ok);
+    const lo = Math.min(...tgt), hi = Math.max(...tgt);
+    const pos = (v) => ((v - lo) / (hi - lo || 1)) * 100;
+    const analystBar = F.ok(f.analyst_target_mean) ? `
+      <div class="legend"><span><span class="key" style="background:var(--text)"></span>Price ${F.money(price)}</span>
+        <span><span class="key" style="background:var(--series-1)"></span>Avg target ${F.money(f.analyst_target_mean)}</span>
+        <span><span class="key" style="background:var(--text-2)"></span>Low / high target</span></div>
+      <div class="range-bar" role="img" aria-label="Analyst price targets from ${F.money(f.analyst_target_low)} to ${F.money(f.analyst_target_high)}">
+        <div class="track"></div>
+        ${F.ok(f.analyst_target_low) ? `<div class="mark" style="left:${pos(f.analyst_target_low)}%;background:var(--text-2)"></div>` : ""}
+        ${F.ok(f.analyst_target_high) ? `<div class="mark" style="left:${pos(f.analyst_target_high)}%;background:var(--text-2)"></div>` : ""}
+        <div class="mark" style="left:${pos(f.analyst_target_mean)}%;background:var(--series-1);width:4px"></div>
+        <div class="mark" style="left:${pos(price)}%;background:var(--text);width:4px"></div>
+      </div>
+      <div class="range-labels"><span>${F.money(lo)}</span><span>${F.money(hi)}</span></div>
+      <p style="margin-top:8px">Average target implies ${F.delta(f.analyst_upside, 0)} from here · ${f.analyst_count || "?"} analysts ·
+        consensus <b>${F.esc((f.analyst_rating || "n/a").replace("_", " "))}</b></p>
+      <p class="muted small">Analysts tend to rate more stocks "buy" than "sell", and targets are often wrong at turning points. Watch whether estimates are rising or falling.</p>`
+      : '<p class="muted">No analyst coverage reported.</p>';
+
+    const ins = d.insiders;
+    const insiderHtml = `<p>${ins.buys} open-market buy${ins.buys === 1 ? "" : "s"} (${F.compact(ins.buy_value)}) and ${ins.sells} sale${ins.sells === 1 ? "" : "s"} (${F.compact(ins.sell_value)}) in the last 6 months.</p>
+      <p class="muted small">${ins.buys && ins.buy_value > 1e6 ? "Insiders spending their own money is one of the more meaningful signals." : ins.sells && !ins.buys ? "Only selling. Common for executives paid in stock, so on its own it's a weak signal." : ""}</p>
+      ${ins.recent.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Insider</th><th></th><th class="r">Value</th></tr></thead><tbody>
+        ${ins.recent.map((t) => `<tr><td class="num">${t.date}</td><td>${F.esc(t.insider)}<div class="muted small">${F.esc(t.position)}</div></td>
+          <td><span class="${t.kind === "Buy" ? "up" : "down"}">${t.kind === "Buy" ? "▲ Buy" : "▼ Sell"}</span></td><td class="r num">${F.compact(t.value)}</td></tr>`).join("")}
+      </tbody></table></div>` : ""}`;
+
+    const fundsHtml = d.famous_funds.length ? `<ul class="mini-list">${d.famous_funds.map((h) => `<li><span><b>${F.esc(h.name)}</b> <span class="muted small">${F.esc(h.who)}</span>
+        ${h.change ? `<span class="pill">${F.esc(h.change)} last qtr</span>` : ""}</span>
+        <span class="num small">${F.compact(h.value)} · ${F.pct(h.weight, 1, false)} of fund</span></li>`).join("")}</ul>
+        <p class="muted small" style="margin-top:8px">From each fund's latest 13F (quarter ending ${F.esc(d.famous_funds[0].period)}). Filed up to 45 days after the quarter, so it's what they held, not what they're doing today.</p>`
+      : '<p class="muted">None of the 13 tracked funds reported a position in their latest 13F.</p>';
+
+    const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+
+    app.innerHTML = `
+      <div class="stock-head">
+        <div>
+          <div class="muted small"><a href="#/screener?cat=${encodeURIComponent(sh.category)}">${F.esc(sh.category)}</a> · ${F.esc(sh.sector)} · ${F.esc(sh.size)} cap</div>
+          <h1>${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span></h1>
+          <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} today
+            <span class="muted small">· close of ${F.esc(q.date)}${d.next_earnings ? ` · next earnings ${F.esc(d.next_earnings)}` : ""}</span></div>
+        </div>
+        <div class="returns">
+          ${[["1 month", q.change_1m], ["YTD", q.change_ytd], ["1 year", q.change_1y], ["5 years", q.change_5y]].map(([l, v]) =>
+            `<div class="tile"><span class="label">${l}</span><span class="delta">${F.delta(v, 0)}</span></div>`).join("")}
+        </div>
+      </div>
+
+      <div class="grid cols-3">
+        <div class="card span-2">
+          <div class="chart-controls">
+            <div class="legend" style="margin:0">
+              <span><span class="key" style="background:var(--series-1)"></span>Price</span>
+              <span><span class="key" style="background:var(--series-2)"></span>50-day average</span>
+              <span><span class="key" style="background:var(--series-3)"></span>200-day average</span>
+            </div>
+            <div class="seg" id="range">${["3M", "6M", "1Y", "3Y", "5Y"].map((r) => `<button data-r="${r}" class="${r === "1Y" ? "on" : ""}">${r}</button>`).join("")}</div>
+          </div>
+          <div id="price-chart"></div>
+        </div>
+        <div class="card">
+          <h2>Quant rating</h2>
+          ${quantBlock(g)}
+          <div style="display:flex;justify-content:center;margin:8px 0">${Charts.radar(g.factors, 250)}</div>
+          ${factorBars}
+          <p class="muted small" style="margin-top:8px">Percentile vs the other ${g.out_of - 1} stocks on the list. <a href="#/method">How grades work</a></p>
+        </div>
+      </div>
+
+      <div class="grid cols-3" style="margin-top:16px">
+        <div class="card">
+          <h2>Timing signal</h2>
+          ${sig ? `<div class="signal-box"><div class="action">${F.signal(sig.action)}</div><div class="muted small" style="margin-top:4px">${F.esc(sig.reason)}</div></div>
+            ${kv([["Trend", F.trend(sig.trend)], ["RSI (14-day)", `${F.num(sig.rsi, 0)} <span class="muted small">${sig.rsi >= 70 ? "overbought" : sig.rsi <= 30 ? "oversold" : "neutral"}</span>`],
+              ["50-day avg", F.money(sig.sma50)], ["200-day avg", F.money(sig.sma200)], ["From 52-wk high", F.pct(-sig.pct_below_high, 0)],
+              ["Stop-loss idea", `${F.money(sig.stop_loss)} <span class="muted small">(-${F.pct(sig.stop_pct, 0, false)})</span>`]])}
+            ${sig.add_below ? `<p class="small" style="margin-top:10px">Better entry: pullbacks toward the 50-day average (~${F.money(sig.add_below)}).</p>` : ""}
+            <p class="muted small" style="margin-top:10px">Stop sized to this stock's volatility (about 2 monthly standard deviations).</p>`
+            : '<p class="muted">Needs at least 10 months of price history.</p>'}
+        </div>
+        <div class="card">
+          <h2>Risk score</h2>
+          <p>${F.risk(rk.level, rk.score)} <span class="muted small">out of 10</span></p>
+          <p class="small">Fits a risk tolerance of:
+            ${["low", "medium", "high"].map((t) => `<span class="pill">${rk.fits[t] ? "✓" : "✗"} ${t}</span>`).join(" ")}</p>
+          ${riskRows}
+          ${rk.flags.length ? `<ul class="small" style="padding-left:18px;margin:10px 0 0">${rk.flags.map((x) => `<li>${F.esc(x)}</li>`).join("")}</ul>` : ""}
+        </div>
+        <div class="card">
+          <h2>Would timing have helped?</h2>
+          <p class="card-sub">Backtest over ~${d.backtest_years ?? "?"} years: hold the stock only when each rule says so (cash earns 0%).</p>
+          ${d.backtest ? `<div class="table-wrap"><table class="bt"><thead><tr><th>Strategy</th><th class="r">Per year</th><th class="r">Worst drop</th><th class="r">Trades</th></tr></thead>
+            <tbody>${btRows}</tbody></table></div><p class="small" style="margin-top:8px">${btNote}</p>` : '<p class="muted">Not enough history.</p>'}
+        </div>
+      </div>
+
+      <div class="grid cols-3" style="margin-top:16px">
+        <div class="card span-2">
+          <h2>Why it's on the list</h2>
+          <dl class="thesis">
+            <dt>Growth driver</dt><dd>${F.esc(sh.driver)}</dd>
+            <dt>Forecast</dt><dd>${F.ok(sh.projected_growth) ? `<b>${F.pct(sh.projected_growth, 0)}</b> · ${F.esc(sh.metric)} · ${F.esc(sh.forecast_period)}. ` : ""}${F.esc(sh.thesis)}</dd>
+            <dt>Main risk</dt><dd>${F.esc(sh.main_risk)}</dd>
+            <dt>Source</dt><dd>${F.esc(sh.source)} (${F.esc(sh.source_date)})</dd>
+          </dl>
+          <h3 style="margin-top:16px">Key numbers</h3>
+          ${kv([["Market cap", F.compact(f.market_cap)], ["P/E (trailing)", F.ratio(f.trailing_pe)], ["P/E (forward)", F.ratio(f.forward_pe)], ["PEG", F.num(f.peg, 2)],
+            ["Price / sales", F.ratio(f.price_to_sales)], ["EV / EBITDA", F.ratio(f.ev_to_ebitda)], ["Revenue growth", F.delta(f.revenue_growth, 0)], ["Earnings growth", F.delta(f.earnings_growth, 0)],
+            ["Gross margin", F.pct(f.gross_margin, 0, false)], ["Operating margin", F.pct(f.operating_margin, 0)], ["Profit margin", F.pct(f.profit_margin, 0)], ["Return on equity", F.pct(f.roe, 0)],
+            ["Free cash flow", F.compact(f.fcf)], ["Debt / equity", F.num(f.debt_to_equity, 2)], ["Current ratio", F.num(f.current_ratio, 2)], ["Dividend yield", F.pct(f.dividend_yield, 2, false)],
+            ["52-wk range", `${F.money(f.fifty_two_week_low)} – ${F.money(f.fifty_two_week_high)}`], ["Beta", F.num(rk.values.beta, 2)]])}
+        </div>
+        <div class="card"><h2>Analyst price targets</h2>${analystBar}</div>
+      </div>
+
+      <div class="grid cols-3" style="margin-top:16px">
+        <div class="card"><h2>Insider trades</h2>${insiderHtml}</div>
+        <div class="card"><h2>Famous funds holding it</h2>${fundsHtml}</div>
+        <div class="card">
+          <h2>Before you buy: checklist</h2>
+          <p class="card-sub">From the beginner's investing guide. Ticks are saved in this browser.</p>
+          <ul class="checklist" id="checklist"></ul>
+        </div>
+      </div>
+
+      ${d.profile.summary ? `<div class="card" style="margin-top:16px"><h2>About ${F.esc(d.profile.name)}</h2>
+        <p class="muted small">${F.esc(d.profile.industry || "")}${d.profile.country ? " · " + F.esc(d.profile.country) : ""}${d.profile.employees ? " · " + d.profile.employees.toLocaleString() + " employees" : ""}
+        ${d.profile.website ? ` · <a href="${F.esc(d.profile.website)}" target="_blank" rel="noopener">${F.esc(d.profile.website.replace(/^https?:\/\//, ""))}</a>` : ""}</p>
+        <p>${F.esc(d.profile.summary)}${d.profile.summary.length >= 1200 ? "…" : ""}</p>
+        <p class="small"><a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(d.ticker)}&type=10-K" target="_blank" rel="noopener">Read the latest 10-K risk factors on SEC EDGAR →</a></p></div>` : ""}
+      <p class="muted small" style="margin-top:12px">Data updated ${F.esc(d.updated)}.</p>`;
+
+    // price chart with range buttons
+    const dates = d.history.dates, close = d.history.close;
+    const s50 = Charts.sma(close, 50, d.sma_seed.slice(-49)), s200 = Charts.sma(close, 200, d.sma_seed);
+    const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+    const draw = (range) => {
+      const days = { "3M": 63, "6M": 126, "1Y": 252, "3Y": 756, "5Y": 1260 }[range];
+      const i0 = Math.max(0, dates.length - days);
+      Charts.lineChart(document.getElementById("price-chart"), dates.slice(i0), [
+        { name: "Price", values: close.slice(i0), color: css("--series-1"), area: true },
+        { name: "50-day", values: s50.slice(i0), color: css("--series-2") },
+        { name: "200-day", values: s200.slice(i0), color: css("--series-3") },
+      ], { height: 430, label: `${d.ticker} price, ${range}`, refs: sig ? [{ value: sig.stop_loss, label: `Stop-loss idea ${F.money(sig.stop_loss)}` }] : [] });
+    };
+    draw("1Y");
+    document.getElementById("range").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      document.querySelectorAll("#range button").forEach((x) => x.classList.toggle("on", x === b));
+      draw(b.dataset.r);
+    });
+
+    // checklist (per stock, saved locally)
+    const items = ["I can explain in two sentences what the company does and how it makes money.",
+      "Revenue and earnings have grown over the past 3-5 years, or I understand why not.",
+      "I've compared its P/E, forward P/E and margins with at least two competitors.",
+      "I've read the risk factors in its latest 10-K.",
+      "I know whether its industry is cyclical and where it might be in the cycle.",
+      "The position is under 5% of my portfolio.",
+      "I'd hold it for 3+ years, even if it fell 40%."];
+    const ck = `stockscope.check.${d.ticker}`;
+    const done = new Set(JSON.parse(localStorage.getItem(ck) || "[]"));
+    const ul = document.getElementById("checklist");
+    ul.innerHTML = items.map((t, i) => `<li><input type="checkbox" id="ck${i}" data-i="${i}" ${done.has(i) ? "checked" : ""}><label for="ck${i}">${t}</label></li>`).join("");
+    ul.addEventListener("change", (e) => {
+      const i = +e.target.dataset.i; e.target.checked ? done.add(i) : done.delete(i);
+      localStorage.setItem(ck, JSON.stringify([...done]));
+    });
+  }
+
+  // ---------- superinvestors ----------
+  async function investorsPage() {
+    setNav("investors");
+    let data;
+    try { data = await load("data/funds.json"); }
+    catch { app.innerHTML = "<h1>Superinvestors</h1><p class='muted'>Fund data hasn't been built yet. Run <code>python -m pipeline.build</code>.</p>"; return; }
+    const tk = (h) => (h.ticker ? link(h.ticker) : "");
+    const KIND = { NEW: ["up", "▲ New"], ADDED: ["up", "▲ Added"], TRIMMED: ["down", "▼ Trimmed"], "SOLD OUT": ["down", "▼ Sold out"] };
+    const funds = [...data.funds].sort((a, b) => (a.stale - b.stale) || (b.total_value - a.total_value));
+    app.innerHTML = `
+      <h1>What the superinvestors own</h1>
+      <p class="muted" style="max-width:800px">Holdings of ${data.funds.length} well-known funds from their quarterly SEC 13F filings. 13F filings arrive up to 45 days after each
+        quarter, cover only US-listed stocks, and don't show short positions, so this is a delayed snapshot, not live trades. Copying them means buying after the professionals already have.
+        Tickers link to stocks on our research list.</p>
+      <div class="grid cols-3">
+        <div class="card">
+          <h2>Most widely held</h2>
+          <p class="card-sub">Stocks that are at least 1% of the portfolio at several funds (current filers only).</p>
+          <ul class="mini-list">${data.popular.slice(0, 15).map((p) => `<li><span>${tk(p)} <span class="small">${F.esc(p.name)}</span></span>
+            <span class="small muted" title="${F.esc(p.funds.join(", "))}">${p.count} funds</span></li>`).join("")}</ul>
+        </div>
+        <div class="card span-2">
+          <h2>Funds tracked</h2>
+          <div class="table-wrap"><table><thead><tr><th>Fund</th><th>Manager</th><th class="r">Portfolio</th><th class="r">Positions</th><th>Latest quarter</th></tr></thead>
+            <tbody>${funds.map((x) => `<tr><td><a href="#fund-${x.key}">${F.esc(x.name)}</a></td><td class="muted">${F.esc(x.who)}</td>
+              <td class="r num">${F.compact(x.total_value)}</td><td class="r num">${x.positions.toLocaleString()}</td>
+              <td class="num">${F.esc(x.period)} ${x.stale ? '<span class="pill" title="No new 13F in over 200 days">stale</span>' : ""}</td></tr>`).join("")}</tbody></table></div>
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top:16px">
+        ${funds.map((x) => `<div class="card fund-card" id="fund-${x.key}">
+          <h2>${F.esc(x.name)} <span class="muted small">${F.esc(x.who)}</span></h2>
+          <p class="card-sub">Quarter ending ${F.esc(x.period)} · ${F.compact(x.total_value)} in ${x.positions.toLocaleString()} stocks
+            ${x.stale ? " · <b>this is their latest 13F and it's old; the fund may have stopped filing</b>" : ""}</p>
+          <div class="grid cols-2" style="gap:12px">
+            <div><h3>Top positions</h3><table><tbody>${x.top.slice(0, 10).map((h) => `<tr>
+              <td style="white-space:normal">${tk(h)} <span class="small">${F.esc(h.name)}</span></td><td class="r num small">${F.pct(h.weight, 1, false)}</td></tr>`).join("")}</tbody></table></div>
+            <div><h3>Changes since ${F.esc(x.previous_period || "—")}</h3>
+              ${x.changes.length ? `<table><tbody>${x.changes.slice(0, 10).map((c) => `<tr><td style="white-space:normal">${tk(c)} <span class="small">${F.esc(c.name)}</span></td>
+                <td class="small"><span class="${KIND[c.kind][0]}">${KIND[c.kind][1]}</span>${F.ok(c.pct_change) ? ` <span class="num">${F.pct(c.pct_change, 0)}</span>` : ""}</td></tr>`).join("")}</tbody></table>
+                ${x.changes_total > 10 ? `<p class="muted small">…and ${x.changes_total - 10} more</p>` : ""}` : '<p class="muted small">No position changed by 10% or more.</p>'}</div>
+          </div></div>`).join("")}
+      </div>`;
+  }
+
+  // ---------- static pages ----------
+  function learn() { setNav("learn"); app.innerHTML = window.LEARN_HTML; }
+  function method() { setNav("method"); app.innerHTML = window.METHOD_HTML; }
+
+  // ---------- router ----------
+  async function route() {
+    const hash = location.hash.replace(/^#\/?/, "");
+    const [path, query] = hash.split("?");
+    const params = new URLSearchParams(query || "");
+    const parts = path.split("/");
+    if (/^fund-/.test(hash)) return; // in-page anchor on the investors page
+    try {
+      if (parts[0] === "stock" && parts[1]) await stock(decodeURIComponent(parts[1]).toUpperCase());
+      else if (parts[0] === "screener") await screener(params);
+      else if (parts[0] === "investors") await investorsPage();
+      else if (parts[0] === "learn") learn();
+      else if (parts[0] === "method") method();
+      else await home();
+      window.scrollTo(0, 0);
+    } catch (err) {
+      console.error(err);
+      app.innerHTML = `<h1>Couldn't load data</h1><p class="muted">${F.esc(err.message)}</p>
+        <p>If you opened <code>index.html</code> straight from disk, serve the folder instead: <code>python -m http.server -d site</code>.</p>`;
+    }
+  }
+  window.addEventListener("hashchange", route);
+  let resizeTimer;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => { if (document.getElementById("price-chart")) document.querySelector("#range button.on")?.click(); }, 200);
+  });
+  route();
+})();

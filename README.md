@@ -1,1 +1,94 @@
-# Stock-Website-Tracting
+# StockScope: growth-stock research website
+
+A free, transparent stock research site modeled on the best parts of Motley Fool, Seeking Alpha,
+Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.md](docs/research.md)).
+
+> **Educational tool, not financial advice.** Scores and signals describe past prices and reported
+> fundamentals. A low-cost S&P 500 index fund is the benchmark to beat.
+
+## What's on the site
+
+| Page | What it shows |
+| --- | --- |
+| **Home** | S&P 500 / Nasdaq / Dow / Russell tiles, your starred watchlist, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
+| **Screener** | All 90 stocks, filter by category, size, risk, signal, trend, quant score, or your watchlist; sort any column |
+| **Stock page** | Price chart with 50/200-day averages and stop-loss line; quant rating with a 5-factor radar; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets; insider trades; famous funds holding it; a pre-buy checklist |
+| **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
+| **Learn** | The beginner's investing guide, condensed |
+| **Method** | Every formula used on the site |
+
+## Where it comes from
+
+- **Stock list:** `data/watchlist.csv`, exported from the *Projected High-Growth Stocks 2026-2027*
+  Google Sheet (Growth Stocks tab). Edit this file to add or remove stocks.
+- **Analysis code:** `pipeline/stock_risk/` is copied from the `stock_risk` package in the
+  Starter-test-Grounds- repo (commit `984adfa`): risk score, timing signals, backtest, 13F parsing.
+  `pipeline/ratings.py` adds the factor grades and quant score; `pipeline/build.py` fetches data
+  and writes the JSON the website reads.
+- **Learn page:** the *Stock Market Investing Guide for Beginners* Google Doc.
+- **Live data:** Yahoo Finance (via `yfinance`) and SEC EDGAR.
+
+## Layout
+
+```
+data/watchlist.csv       the stock universe (from the Google Sheet)
+pipeline/                Python: fetch data, score, grade, write JSON
+  build.py               entry point
+  ratings.py             factor grades (A+..F) and 1-5 quant score
+  stock_risk/            risk score, signals, backtest, 13F (copied from Starter-test-Grounds-)
+site/                    the static website (plain HTML/CSS/JS, no build step)
+  data/                  generated JSON (summary.json, funds.json, stocks/<TICKER>.json)
+tests/                   pytest
+.github/workflows/       weekday data refresh + GitHub Pages deploy
+```
+
+## Run it locally
+
+Install Python 3.11+ and the requirements:
+
+```bash
+pip install -r requirements.txt
+```
+
+Refresh the data (about 5 minutes for all 90 stocks and 13 funds):
+
+```bash
+SEC_USER_AGENT="Your Name you@example.com" python -m pipeline.build
+```
+
+For a quick test on a few stocks without the SEC downloads:
+
+```bash
+python -m pipeline.build --only NVDA AMD MU --no-funds
+```
+
+Serve the site and open http://localhost:8000:
+
+```bash
+python -m http.server 8000 -d site
+```
+
+Run the tests:
+
+```bash
+pip install pytest && python -m pytest
+```
+
+## Put it online (GitHub Pages)
+
+The workflow in `.github/workflows/update-site.yml` rebuilds the data every weekday after the
+market closes and deploys `site/` to GitHub Pages. To turn it on:
+
+1. Repository **Settings → Pages → Source: GitHub Actions**. (Pages on a *private* repository
+   needs a paid GitHub plan; otherwise make the repo public or host `site/` anywhere static,
+   such as Netlify or Cloudflare Pages.)
+2. Optional: **Settings → Secrets and variables → Actions → Variables**, add `SEC_USER_AGENT`
+   with your name and email, as the SEC asks automated tools to identify themselves.
+3. **Actions → Refresh data and deploy site → Run workflow** for the first deploy.
+
+## Ideas for next steps
+
+- Paper portfolio: buy with fake money and track it against SPY (like the sheet's *Paper Test* tab)
+- Earnings calendar page from `next_earnings`
+- Signal-change alerts: show stocks whose signal changed since yesterday
+- Compare two or three stocks side by side
