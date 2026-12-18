@@ -31,6 +31,7 @@ from .stock_risk.scoring import TOLERANCE, Fundamentals, score
 
 ROOT = Path(__file__).resolve().parent.parent
 WATCHLIST = ROOT / "data" / "watchlist.csv"
+EXTRA = ROOT / "data" / "extra_tickers.csv"     # popular stocks/ETFs with price history only (for paper portfolios)
 OUT = ROOT / "site" / "data"
 BENCHMARKS = {"SPY": "S&P 500", "QQQ": "Nasdaq 100", "DIA": "Dow Jones", "IWM": "Russell 2000"}
 CHART_YEARS = 5          # price history shipped to the browser
@@ -81,6 +82,45 @@ def load_watchlist(path: Path = WATCHLIST) -> list[dict]:
 _SUFFIXES = {"inc", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "holdings",
              "holding", "group", "the", "sa", "nv", "ag", "se", "llc", "lp", "class", "cl", "com",
              "new", "del", "adr", "ads", "sponsored", "a", "b", "c", "&"}
+
+
+def load_extra(path: Path = EXTRA, skip: set[str] = frozenset()) -> list[dict]:
+    """Extra tickers (deduplicated, minus any already covered in full)."""
+    if not path.exists():
+        return []
+    out, seen = [], set(skip)
+    with open(path, newline="", encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            t = (r.get("ticker") or "").strip().upper()
+            if t and t not in seen:
+                seen.add(t)
+                out.append({"ticker": t, "name": (r.get("name") or t).strip(), "kind": (r.get("kind") or "stock").strip()})
+    return out
+
+
+def build_extra_prices(rows: list[dict], workers: int = 4) -> tuple[list[dict], list[dict]]:
+    """Write site/data/prices/<T>.json (5 years of closes) and return (summary entries, errors)."""
+    (OUT / "prices").mkdir(parents=True, exist_ok=True)
+
+    def work(r):
+        try:
+            p = yfdata.fetch_prices(r["ticker"], f"{CHART_YEARS}y")
+        except Exception as e:
+            return r, None, str(e)
+        with open(OUT / "prices" / f"{r['ticker']}.json", "w") as fh:
+            json.dump({**r, "dates": [d.strftime("%Y-%m-%d") for d in p.index], "close": [num(v, 2) for v in p.values]},
+                      fh, separators=(",", ":"))
+        return r, {**r, "price": num(p.iloc[-1], 2), "change_1d": pct_change(p, 1)}, None
+
+    done, errors = [], []
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for r, entry, err in pool.map(work, rows):
+            if entry:
+                done.append(entry)
+            else:
+                errors.append({"ticker": r["ticker"], "error": err})
+                print(f"  {r['ticker']}: skipped ({err})", file=sys.stderr)
+    return done, errors
 
 
 def name_key(name: str) -> tuple[str, ...]:
@@ -414,7 +454,7 @@ def alert_feed(stocks: list[dict], days: int = FEED_DAYS) -> list[dict]:
     return feed
 
 
-def build(only: list[str] | None = None, with_funds: bool = True, workers: int = 4) -> int:
+def build(only: list[str] | None = None, with_funds: bool = True, workers: int = 4, with_extra: bool = True) -> int:
     rows = load_watchlist()
     if only:
         wanted = {t.upper() for t in only}
@@ -473,6 +513,12 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
         with open(OUT / "stocks" / f"{s['ticker']}.json", "w") as fh:
             json.dump(s, fh, separators=(",", ":"))
 
+    extra, extra_errors = [], []
+    if with_extra:
+        todo = load_extra(skip=set(stocks) | set(BENCHMARKS))
+        print(f"Price history for {len(todo)} extra tickers...")
+        extra, extra_errors = build_extra_prices(todo, workers)
+
     as_of = str(market.index[-1].date())
     summary = {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
@@ -481,6 +527,7 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
         "categories": list(dict.fromkeys(r["category"] for r in rows)),
         "stocks": [summary_row(s) for s in ranked],
         "alerts": alert_feed(ranked),
+        "extra": sorted(extra, key=lambda e: e["ticker"]),
         "errors": errors,
     }
     with open(OUT / "summary.json", "w") as fh:
@@ -489,7 +536,8 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
         with open(OUT / "funds.json", "w") as fh:
             json.dump({"generated": summary["generated"], "funds": funds["funds"], "popular": funds["popular"]},
                       fh, separators=(",", ":"))
-    print(f"Done: {len(stocks)} stocks, {len(errors)} skipped, data as of {as_of}.")
+    print(f"Done: {len(stocks)} stocks, {len(errors)} skipped, {len(extra)} extra tickers "
+          f"({len(extra_errors)} skipped), data as of {as_of}.")
     return 0 if stocks else 1
 
 
@@ -497,9 +545,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--only", nargs="+", help="build just these tickers (for testing)")
     ap.add_argument("--no-funds", action="store_true", help="skip SEC 13F fund downloads")
+    ap.add_argument("--no-extra", action="store_true", help="skip the extra price-only tickers")
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args(argv)
-    return build(args.only, not args.no_funds, args.workers)
+    return build(args.only, not args.no_funds, args.workers, with_extra=not (args.no_extra or args.only))
 
 
 if __name__ == "__main__":

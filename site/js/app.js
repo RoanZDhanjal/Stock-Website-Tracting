@@ -61,7 +61,7 @@
     document.getElementById("search-list").innerHTML = s.stocks
       .map((r) => `<option value="${F.esc(r.ticker)}">${F.esc(r.company)}</option>`).join("");
     document.getElementById("footer-meta").textContent =
-      `Data as of ${s.as_of} market close (built ${s.generated}). Sources: Yahoo Finance via yfinance, SEC EDGAR 13F filings, and the "Projected High-Growth Stocks 2026-2027" research list.`;
+      `Data as of ${s.as_of} market close (built ${s.generated}). Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
   }).catch(() => {});
   document.getElementById("search").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -618,6 +618,11 @@
   // ---------- static pages ----------
   function learn() { setNav("learn"); app.innerHTML = window.LEARN_HTML; }
   function method() { setNav("method"); app.innerHTML = window.METHOD_HTML; }
+  function about(params) {
+    setNav(""); app.innerHTML = window.ABOUT_HTML();
+    const id = params.get("s");
+    if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView(), 0);   // after the router scrolls to the top
+  }
 
   // helpers shared with portfolio.js
   window.SS = { load, summary, link, starBtn };
@@ -638,6 +643,7 @@
       else if (parts[0] === "alerts") { setNav("alerts"); await window.alertsPage(app, params); }
       else if (parts[0] === "learn") learn();
       else if (parts[0] === "method") method();
+      else if (parts[0] === "about") about(params);
       else await home();
       window.scrollTo(0, 0);
       window.Alerts.badge();    // watchlist or portfolio may have changed

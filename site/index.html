@@ -6,6 +6,11 @@
   <title>StockScope - growth stock research</title>
   <meta name="claude:search" content="A stock research website for a curated list of 90 growth stocks, similar to Seeking Alpha, Finviz or Motley Fool. Visitors browse a market overview with a heat map, filter a sortable screener, and open stock pages with price charts, risk scores, A-F factor grades, backtested buy/sell signals with daily signal-change alerts, insider trades and superinvestor 13F holdings. Clean light and dark dashboard look.">
   <meta name="description" content="Free, transparent stock research: risk scores, factor grades, backtested signals and superinvestor holdings for a curated list of growth stocks.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="StockScope - growth stock research you can check">
+  <meta property="og:description" content="Free, transparent stock research: risk scores, factor grades, backtested signals, alerts, superinvestor holdings and a paper portfolio you can import your own spreadsheet into.">
+  <meta name="twitter:card" content="summary">
+  <meta name="theme-color" content="#257de0">
   <link rel="stylesheet" href="css/style.css">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23257de0'/%3E%3Cpath d='M6 22l6-7 5 4 9-10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 </head>
@@ -43,12 +48,14 @@
       <p><strong>Educational tool, not financial advice.</strong> Scores and signals describe past prices and
         reported fundamentals; they can't predict future returns. A low-cost S&amp;P 500 index fund is the benchmark to beat.</p>
       <p class="muted" id="footer-meta">Data: Yahoo Finance (via yfinance) and SEC EDGAR 13F filings.</p>
+      <p class="small"><a href="#/about">About</a> · <a href="#/about?s=disclaimer">Disclaimer</a> · <a href="#/about?s=privacy">Privacy</a> · <a href="#/method">Method</a></p>
     </div>
   </footer>
 
   <script src="js/format.js"></script>
   <script src="js/charts.js"></script>
   <script src="js/content.js"></script>
+  <script src="js/importer.js"></script>
   <script src="js/portfolio.js"></script>
   <script src="js/compare.js"></script>
   <script src="js/alerts.js"></script>

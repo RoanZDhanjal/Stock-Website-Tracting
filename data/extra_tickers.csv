@@ -1,0 +1,177 @@
+ticker,name,kind
+VOO,Vanguard S&P 500 ETF,fund
+IVV,iShares Core S&P 500 ETF,fund
+RSP,Invesco S&P 500 Equal Weight ETF,fund
+VTI,Vanguard Total Stock Market ETF,fund
+QQQM,Invesco Nasdaq 100 ETF,fund
+VUG,Vanguard Growth ETF,fund
+SCHG,Schwab U.S. Large-Cap Growth ETF,fund
+VTV,Vanguard Value ETF,fund
+VYM,Vanguard High Dividend Yield ETF,fund
+SCHD,Schwab U.S. Dividend Equity ETF,fund
+VIG,Vanguard Dividend Appreciation ETF,fund
+JEPI,JPMorgan Equity Premium Income ETF,fund
+VGT,Vanguard Information Technology ETF,fund
+XLK,Technology Select Sector SPDR,fund
+XLF,Financial Select Sector SPDR,fund
+XLE,Energy Select Sector SPDR,fund
+XLV,Health Care Select Sector SPDR,fund
+XLY,Consumer Discretionary Select Sector SPDR,fund
+XLP,Consumer Staples Select Sector SPDR,fund
+XLI,Industrial Select Sector SPDR,fund
+XLU,Utilities Select Sector SPDR,fund
+XLC,Communication Services Select Sector SPDR,fund
+XLB,Materials Select Sector SPDR,fund
+XLRE,Real Estate Select Sector SPDR,fund
+VNQ,Vanguard Real Estate ETF,fund
+SMH,VanEck Semiconductor ETF,fund
+SOXX,iShares Semiconductor ETF,fund
+ARKK,ARK Innovation ETF,fund
+IBIT,iShares Bitcoin Trust ETF,fund
+GLD,SPDR Gold Shares,fund
+SLV,iShares Silver Trust,fund
+TLT,iShares 20+ Year Treasury Bond ETF,fund
+BND,Vanguard Total Bond Market ETF,fund
+AGG,iShares Core U.S. Aggregate Bond ETF,fund
+VXUS,Vanguard Total International Stock ETF,fund
+VEA,Vanguard FTSE Developed Markets ETF,fund
+VWO,Vanguard FTSE Emerging Markets ETF,fund
+EFA,iShares MSCI EAFE ETF,fund
+EEM,iShares MSCI Emerging Markets ETF,fund
+AAPL,Apple,stock
+GOOG,Alphabet (Class C),stock
+BRK-B,Berkshire Hathaway,stock
+TSLA,Tesla,stock
+JPM,JPMorgan Chase,stock
+V,Visa,stock
+MA,Mastercard,stock
+UNH,UnitedHealth Group,stock
+WMT,Walmart,stock
+JNJ,Johnson & Johnson,stock
+PG,Procter & Gamble,stock
+HD,Home Depot,stock
+ORCL,Oracle,stock
+NFLX,Netflix,stock
+BAC,Bank of America,stock
+KO,Coca-Cola,stock
+CRM,Salesforce,stock
+MRK,Merck,stock
+PEP,PepsiCo,stock
+ADBE,Adobe,stock
+TMO,Thermo Fisher Scientific,stock
+LIN,Linde,stock
+ACN,Accenture,stock
+MCD,McDonald's,stock
+CSCO,Cisco Systems,stock
+ABT,Abbott Laboratories,stock
+WFC,Wells Fargo,stock
+INTU,Intuit,stock
+QCOM,Qualcomm,stock
+IBM,IBM,stock
+TXN,Texas Instruments,stock
+AMGN,Amgen,stock
+PM,Philip Morris International,stock
+NOW,ServiceNow,stock
+ISRG,Intuitive Surgical,stock
+VZ,Verizon,stock
+T,AT&T,stock
+CMCSA,Comcast,stock
+PFE,Pfizer,stock
+GS,Goldman Sachs,stock
+C,Citigroup,stock
+SCHW,Charles Schwab,stock
+BLK,BlackRock,stock
+AXP,American Express,stock
+SPGI,S&P Global,stock
+BKNG,Booking Holdings,stock
+RTX,RTX,stock
+LMT,Lockheed Martin,stock
+NOC,Northrop Grumman,stock
+HON,Honeywell,stock
+DE,Deere & Company,stock
+MMM,3M,stock
+UNP,Union Pacific,stock
+LOW,Lowe's,stock
+TGT,Target,stock
+KR,Kroger,stock
+NKE,Nike,stock
+LULU,Lululemon,stock
+SBUX,Starbucks,stock
+BA,Boeing,stock
+INTC,Intel,stock
+ARM,Arm Holdings,stock
+SMCI,Super Micro Computer,stock
+DELL,Dell Technologies,stock
+ASML,ASML Holding,stock
+PANW,Palo Alto Networks,stock
+ZS,Zscaler,stock
+DDOG,Datadog,stock
+SNOW,Snowflake,stock
+MDB,MongoDB,stock
+TEAM,Atlassian,stock
+WDAY,Workday,stock
+ADP,Automatic Data Processing,stock
+TTD,The Trade Desk,stock
+APP,AppLovin,stock
+PYPL,PayPal,stock
+XYZ,Block,stock
+COIN,Coinbase,stock
+HOOD,Robinhood Markets,stock
+AFRM,Affirm,stock
+UPST,Upstart,stock
+NU,Nu Holdings,stock
+MSTR,Strategy,stock
+MARA,MARA Holdings,stock
+RIOT,Riot Platforms,stock
+RIVN,Rivian Automotive,stock
+LCID,Lucid Group,stock
+F,Ford Motor,stock
+GM,General Motors,stock
+NIO,NIO,stock
+DAL,Delta Air Lines,stock
+UAL,United Airlines,stock
+CCL,Carnival,stock
+ABNB,Airbnb,stock
+DASH,DoorDash,stock
+LYFT,Lyft,stock
+SPOT,Spotify,stock
+ROKU,Roku,stock
+PINS,Pinterest,stock
+SNAP,Snap,stock
+RDDT,Reddit,stock
+RBLX,Roblox,stock
+DKNG,DraftKings,stock
+EBAY,eBay,stock
+ETSY,Etsy,stock
+BABA,Alibaba,stock
+PDD,PDD Holdings,stock
+JD,JD.com,stock
+SE,Sea Limited,stock
+NVO,Novo Nordisk,stock
+MRNA,Moderna,stock
+BMY,Bristol-Myers Squibb,stock
+GILD,Gilead Sciences,stock
+CVS,CVS Health,stock
+HIMS,Hims & Hers Health,stock
+KHC,Kraft Heinz,stock
+MO,Altria,stock
+CELH,Celsius Holdings,stock
+NEE,NextEra Energy,stock
+DUK,Duke Energy,stock
+SO,Southern Company,stock
+O,Realty Income,stock
+PLD,Prologis,stock
+AMT,American Tower,stock
+ENPH,Enphase Energy,stock
+IONQ,IonQ,stock
+RGTI,Rigetti Computing,stock
+QBTS,D-Wave Quantum,stock
+SOUN,SoundHound AI,stock
+RKLB,Rocket Lab,stock
+ASTS,AST SpaceMobile,stock
+JOBY,Joby Aviation,stock
+ACHR,Archer Aviation,stock
+GME,GameStop,stock
+AMC,AMC Entertainment,stock
+ZM,Zoom Communications,stock
+DOCU,DocuSign,stock

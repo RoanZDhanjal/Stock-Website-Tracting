@@ -1,5 +1,9 @@
-/* Static page content: Learn (condensed from "Stock Market Investing Guide for Beginners")
-   and Method (how every number on the site is calculated). */
+/* Static page content: Learn (condensed from "Stock Market Investing Guide for Beginners"),
+   Method (how every number on the site is calculated) and About (disclaimer and privacy). */
+
+/* Site settings for the public version. contact: an email address or https:// link where people
+   can send questions and corrections (leave "" to hide the line). */
+window.SITE = { name: "StockScope", contact: "" };
 window.LEARN_HTML = `
 <div class="prose">
   <h1>Learn: investing basics</h1>
@@ -135,10 +139,11 @@ window.METHOD_HTML = `
 
   <h2>Where the data comes from</h2>
   <ul>
-    <li><b>The stock list</b> is the "Projected High-Growth Stocks 2026-2027" research sheet: 90 companies in 11 categories, each with a growth driver,
+    <li><b>The stock list</b> is StockScope's 2026-2027 high-growth research list: 90 companies in 11 categories, each with a growth driver,
       a forecast, the main risk and the source (TIKR, Zacks, Morningstar, Motley Fool, U.S. News, Simply Wall St and others).</li>
     <li><b>Prices and fundamentals</b> come from Yahoo Finance through the free <code>yfinance</code> library, refreshed each weekday after the close.</li>
     <li><b>Fund holdings</b> come from SEC EDGAR 13F filings for 13 well-known funds.</li>
+    <li><b>Paper portfolios</b> can also use about 175 popular stocks and ETFs (price history only, no ratings), listed in <code>data/extra_tickers.csv</code>.</li>
   </ul>
 
   <h2>Quant rating (1 to 5) and factor grades (A+ to F)</h2>
@@ -147,7 +152,7 @@ window.METHOD_HTML = `
     (A+ is the 92nd percentile or above, F is below the 10th).</p>
   <table><thead><tr><th>Factor</th><th>Metrics (better is…)</th><th>Weight</th></tr></thead><tbody>
     <tr><td>Value</td><td>Forward P/E (lower), price/sales (lower), PEG (lower), analyst target upside (higher). Negative ratios from losses are ignored.</td><td>20%</td></tr>
-    <tr><td>Growth</td><td>Revenue growth, earnings growth (latest quarter vs a year ago), projected growth from the research sheet (all higher)</td><td>25%</td></tr>
+    <tr><td>Growth</td><td>Revenue growth, earnings growth (latest quarter vs a year ago), projected growth from the research list (all higher)</td><td>25%</td></tr>
     <tr><td>Profitability</td><td>Gross, operating and net margin, return on equity, free-cash-flow margin (all higher)</td><td>20%</td></tr>
     <tr><td>Momentum</td><td>3-, 6- and 12-month price change, distance above the 200-day average (all higher)</td><td>15%</td></tr>
     <tr><td>Safety</td><td>Risk score (lower), debt/equity (lower)</td><td>20%</td></tr>
@@ -206,4 +211,46 @@ window.METHOD_HTML = `
     <tr><td>Dataroma</td><td>Superinvestor portfolios</td><td>Superinvestors page</td></tr>
   </tbody></table>
   <p>What none of them lead with, and we do: <b>risk first</b> (how bad could this get?) and <b>backtests in public</b> (did the signal actually help?).</p>
+</div>`;
+
+window.ABOUT_HTML = () => `
+<div class="prose">
+  <h1>About, disclaimer and privacy</h1>
+  <p>${SITE.name} is a free, open research site for learning how stocks are analyzed. It grades a researched list of growth stocks,
+    shows risk and timing signals with their backtests, tracks what well-known funds report owning, and lets you practice with a paper portfolio.
+    Every formula is on the <a href="#/method">Method</a> page.</p>
+
+  <h2 id="disclaimer">Not investment advice</h2>
+  <ul>
+    <li>Everything on this site is general information for education. It is not a recommendation to buy, sell or hold any security,
+      and it does not take your goals, finances or risk tolerance into account.</li>
+    <li>${SITE.name} is not a registered investment adviser, broker-dealer or financial planner.</li>
+    <li>Ratings, signals, alerts and backtests describe the past. Past performance does not guarantee future results, and you can lose money investing.</li>
+    <li>Data can be delayed, incomplete or wrong. Check anything important with the company's filings or your broker before acting on it.</li>
+    <li>Consider talking to a licensed professional before making investment decisions.</li>
+  </ul>
+
+  <h2 id="privacy">Privacy</h2>
+  <ul>
+    <li><b>No accounts, cookies, ads or analytics.</b> The site is a set of static files; there is no ${SITE.name} server that receives your data.</li>
+    <li><b>Your watchlist, paper portfolios and settings are saved in your browser</b> (local storage) on this device only. Clearing your browser data deletes them;
+      use <i>Download trades (CSV)</i> or <i>Copy full backup</i> on the Portfolio page to keep a copy.</li>
+    <li><b>Imported files and pasted cells</b> are read inside your browser and never uploaded.</li>
+    <li><b>Linked Google Sheets</b> are fetched by your browser directly from Google, so Google sees that request under its own privacy policy.
+      A sheet has to be shared as "anyone with the link" for this to work, which means anyone who has the link can view it: don't put account numbers or personal details in it.</li>
+    <li>The web host (for example GitHub Pages) may keep standard server logs such as IP addresses, under its own privacy policy.</li>
+  </ul>
+
+  <h2 id="data">Data sources</h2>
+  <ul>
+    <li>Prices and company data: Yahoo Finance, collected with the open-source <code>yfinance</code> library. ${SITE.name} is not affiliated with or endorsed by Yahoo.</li>
+    <li>Fund holdings and insider filings: U.S. SEC EDGAR (public filings).</li>
+    <li>Research notes for each stock cite their original source on the stock page.</li>
+    <li>Company names and tickers are trademarks of their owners and are used only to identify the companies. No affiliation is implied.</li>
+  </ul>
+
+  <h2 id="terms">Use of this site</h2>
+  <p>The site and its data are provided "as is", without warranties of any kind. You are responsible for your own investment decisions, and
+    ${SITE.name} and its authors are not liable for losses from using it.</p>
+  ${SITE.contact ? `<h2 id="contact">Contact</h2><p>Questions or corrections: <a href="${SITE.contact.includes("@") && !SITE.contact.startsWith("http") ? `mailto:${SITE.contact}` : SITE.contact}" rel="noopener">${SITE.contact.replace(/^mailto:/, "")}</a></p>` : ""}
 </div>`;

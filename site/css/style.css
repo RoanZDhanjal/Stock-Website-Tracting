@@ -1,4 +1,5 @@
 /* StockScope - colors follow the validated dataviz reference palette */
+[hidden] { display: none !important; }
 :root {
   color-scheme: light;
   --bg: #f6f7f9;
@@ -313,3 +314,16 @@ table.cmp td.best::after { content: " ★"; color: #f2a600; font-size: .8em; }
   .alert-row > .pill { display: none; }
   .alert-list.cols { grid-template-columns: 1fr; }
 }
+
+/* ---------- import ---------- */
+.start-options .card { display: flex; flex-direction: column; }
+.start-options .card > .btn, .start-options .card > a.btn { margin-top: auto; align-self: flex-start; }
+.start-options .card h2 { margin-top: 0; }
+.im-pane { margin-top: 14px; }
+.drop { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 16px; border: 2px dashed var(--border); border-radius: 12px; text-align: center; cursor: pointer; background: var(--surface-2); }
+.drop.over, .drop:hover { border-color: var(--accent); }
+.drop input[type="file"] { max-width: 100%; }
+.check { display: flex; align-items: center; gap: 8px; font-size: .88rem; margin-top: 10px; }
+.linked { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+textarea#im-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; }
+table.wrap td { white-space: normal; }

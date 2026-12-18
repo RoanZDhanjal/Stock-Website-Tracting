@@ -33,22 +33,25 @@
   function personal(s) {
     const wl = watchlist(), held = paperHoldings();
     const mine = new Set([...wl, ...Object.keys(held)]);
-    const rows = Object.fromEntries(s.stocks.map((r) => [r.ticker, r]));
+    const researched = new Set(s.stocks.map((r) => r.ticker));
+    const rows = Object.fromEntries([...s.stocks, ...(s.extra || []).map((e) => ({ ...e, company: e.name })),
+      ...s.benchmarks.map((b) => ({ ...b, company: `${b.name} index fund` }))].map((r) => [r.ticker, r]));
     const out = [];
     for (const [t, h] of Object.entries(held)) {
       const r = rows[t];
       if (!r) continue;
+      const base = { ticker: t, company: r.company, noLink: !researched.has(t) };
       if (h.stop && r.price <= h.stop)
-        out.push({ ticker: t, severity: "critical", title: "Below your stop-loss", detail: `${F.money(r.price)} vs stop ${F.money(h.stop)} in "${h.portfolio}". Time to apply your exit rule.` });
+        out.push({ ...base, severity: "critical", title: "Below your stop-loss", detail: `${F.money(r.price)} vs stop ${F.money(h.stop)} in "${h.portfolio}". Time to apply your exit rule.` });
       else if (h.target && r.price >= h.target)
-        out.push({ ticker: t, severity: "good", title: "Hit your price target", detail: `${F.money(r.price)} vs target ${F.money(h.target)} in "${h.portfolio}". Consider taking some profit.` });
+        out.push({ ...base, severity: "good", title: "Hit your price target", detail: `${F.money(r.price)} vs target ${F.money(h.target)} in "${h.portfolio}". Consider taking some profit.` });
     }
     for (const t of mine) {
       const r = rows[t];
       if (!r) continue;
       if (r.next_earnings) {
         const n = daysBetween(s.as_of, r.next_earnings);
-        if (n >= 0 && n <= 7) out.push({ ticker: t, severity: "warning", title: `Earnings ${n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`}`, detail: `Reports ${niceDate(r.next_earnings)}. Prices often jump either way on results.` });
+        if (n >= 0 && n <= 7) out.push({ ticker: t, company: r.company, severity: "warning", title: `Earnings ${n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`}`, detail: `Reports ${niceDate(r.next_earnings)}. Prices often jump either way on results.` });
       }
     }
     // latest signal change per stock in the last 5 trading days (the feed is newest first)
@@ -76,7 +79,7 @@
     return `<li class="alert-row">
       ${statusIcon(a.severity, a.title)}
       <div class="alert-main">
-        ${head ? `<div class="alert-head">${SS.starBtn(a.ticker)} ${SS.link(a.ticker)}${a.company ? ` <span class="co small">${F.esc(a.company)}</span>` : ""}</div>`
+        ${head ? `<div class="alert-head">${a.noLink ? `<b>${F.esc(a.ticker)}</b>` : `${SS.starBtn(a.ticker)} ${SS.link(a.ticker)}`}${a.company ? ` <span class="co small">${F.esc(a.company)}</span>` : ""}</div>`
           : `<div class="muted small">${niceDate(a.date)}</div>`}
         <div class="alert-what">${headline(a)}</div>
         <div class="muted small">${F.esc(a.detail)}</div>
@@ -127,7 +130,7 @@
         <p class="card-sub">From your watchlist (${me.wl.size} stock${me.wl.size === 1 ? "" : "s"}) and paper portfolio
           (${Object.keys(me.held).length} position${Object.keys(me.held).length === 1 ? "" : "s"}): stop-loss and target hits, earnings in the next week, and signal changes in the last 5 days.
           Saved in this browser only.</p>
-        ${me.items.length ? `<ul class="alert-list">${me.items.map((a) => alertRow({ ...a, company: (s.stocks.find((r) => r.ticker === a.ticker) || {}).company })).join("")}</ul>`
+        ${me.items.length ? `<ul class="alert-list">${me.items.map((a) => alertRow(a)).join("")}</ul>`
           : me.mine.size ? '<p class="muted">Nothing needs your attention right now.</p>'
           : '<p class="muted">Star (☆) stocks or open a <a href="#/portfolio">paper portfolio</a> and their alerts will show up here.</p>'}
       </div>

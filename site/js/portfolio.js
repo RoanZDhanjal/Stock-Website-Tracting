@@ -6,6 +6,8 @@
   const BENCH = ["SPY", "QQQ", "DIA", "IWM"];
   const EPS = 1e-6;
   const hist = {};          // ticker -> {dates, close}
+  const research = new Set();   // tickers with a full stock page (data/stocks/T.json)
+  const extra = new Map();      // popular stocks/ETFs with price history only (data/prices/T.json)
   let flash = "";           // one-off message shown after an action
 
   // ---------- storage ----------
@@ -28,6 +30,9 @@
     if (BENCH.includes(t)) {
       const b = await SS.load("data/benchmarks.json");
       for (const k of Object.keys(b)) hist[k] = b[k];
+    } else if (extra.has(t)) {
+      const d = await SS.load(`data/prices/${encodeURIComponent(t)}.json`);
+      hist[t] = { dates: d.dates, close: d.close };
     } else {
       const d = await SS.load(`data/stocks/${encodeURIComponent(t)}.json`);
       hist[t] = d.history;
@@ -94,44 +99,113 @@
     return { dates, value, bench };
   }
 
-  // ---------- presets from the Google Sheet ----------
-  const PRESETS = {
-    papertest: {
-      name: "1-week Paper Test (Nov 30, 2026)", cash: 10000, date: "2026-11-30",
-      note: "From the sheet's Paper Test tab: 10 stocks across 6 categories, only BUY signals.",
-      buys: [["AMZN", 1200, 206.86], ["MSFT", 1100, 391.5], ["META", 900, 477.36], ["CRWD", 800, 154.77], ["ANET", 900, 119.77],
-        ["LLY", 1100, 1110.73], ["JAZZ", 700, 201.03], ["LNG", 1100, 253.9], ["XOM", 1000, 135.91], ["ECL", 1200, 270.52]],
-    },
-    playground: {
-      name: "1% playground: high-risk picks", cash: 1000, date: "2026-11-30", stopPct: 0.13, targetPct: 0.25,
-      note: "From the sheet's 1% portfolio playground tab: sell each at +25% or -13%.",
-      buys: [["NVDA", 400], ["AMD", 250], ["SOFI", 350]],
-    },
-  };
-  async function loadPreset(key) {
-    const pr = PRESETS[key];
-    const spy = await history("SPY");
-    const sp = closeOn(spy, pr.date);
-    const p = { id: uid(), name: pr.name, start_cash: pr.cash, created: new Date().toISOString().slice(0, 10), txns: [] };
+  // ---------- sample portfolio ----------
+  const SAMPLE = { cash: 10000, stopPct: 0.15,
+    buys: [["SPY", 3000], ["NVDA", 1500], ["MSFT", 1500], ["LLY", 1000], ["COST", 1000], ["XOM", 1000], ["CRWD", 1000]] };
+  /** $10,000 spread over an index fund and six stocks, bought one year before the latest close. */
+  async function loadSample(asOf) {
+    const d = new Date(asOf + "T12:00:00"); d.setFullYear(d.getFullYear() - 1);
+    const date = d.toISOString().slice(0, 10);
+    const sp = closeOn(await history("SPY"), date);
+    const p = { id: uid(), name: "Sample portfolio", start_cash: SAMPLE.cash, created: asOf, txns: [] };
     let seq = 0;
-    for (const [t, dollars, stopPrice] of pr.buys) {
-      const c = closeOn(await history(t), pr.date);
+    for (const [t, dollars] of SAMPLE.buys) {
+      const c = closeOn(await history(t), date);
       if (!c) continue;
       p.txns.push({ id: uid(), seq: seq++, date: c.date, ticker: t, side: "buy", shares: dollars / c.price, price: c.price,
-        spy_price: sp.price, stop: stopPrice ?? (pr.stopPct ? c.price * (1 - pr.stopPct) : null),
-        target: pr.targetPct ? c.price * (1 + pr.targetPct) : null, note: pr.note });
+        spy_price: sp.price, stop: c.price * (1 - SAMPLE.stopPct), target: null, note: "Sample: bought a year ago" });
     }
     return p;
   }
 
+  // ---------- import ----------
+  /**
+   * Price the rows Importer.readRows found and turn them into trades. Rows without a date use
+   * opts.defaultDate; rows without a price fill at that day's close (or always, if !opts.usePrices).
+   * Returns { txns, skipped } and never throws for a bad row: it explains it in `skipped` instead.
+   */
+  async function buildTrades(rows, opts) {
+    const spy = await history("SPY");
+    const held = {};
+    for (const t of opts.existing || []) held[t.ticker] = (held[t.ticker] || 0) + (t.side === "buy" ? t.shares : -t.shares);
+    const sorted = rows.map((r) => ({ ...r, date: r.date || opts.defaultDate })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.line - b.line));
+    const txns = [], skipped = [];
+    let seq = opts.startSeq || 0;
+    for (const r of sorted) {
+      const skip = (reason) => skipped.push({ line: r.line, ticker: r.ticker, reason });
+      if (r.date > opts.asOf) { skip(`Dated ${r.date}, after the latest close (${opts.asOf})`); continue; }
+      if (!covered(r.ticker)) { skip(`No price data for ${r.ticker} on StockScope yet`); continue; }
+      let h;
+      try { h = await history(r.ticker); } catch { skip(`Couldn't load prices for ${r.ticker}`); continue; }
+      const c = closeOn(h, r.date), sp = c && closeOn(spy, c.date);
+      if (!c || !sp) { skip(`${r.date} is before the price history starts (${h.dates[0]})`); continue; }
+      const price = opts.usePrices && r.price ? r.price : c.price;
+      let shares = r.shares ?? (r.amount ? r.amount / price : null);
+      const have = held[r.ticker] || 0;
+      if (r.side === "sell") {
+        if (shares === null) shares = have;               // "sell" with no amount = sell everything
+        if (have < EPS) { skip(`Sells ${r.ticker} but none is held on ${c.date}`); continue; }
+        if (shares > have + EPS) { skip(`Sells ${F.num(shares, 4)} ${r.ticker} but only ${F.num(have, 4)} held on ${c.date}`); continue; }
+      }
+      if (!(shares > 0)) { skip("No shares or amount"); continue; }
+      const level = (x, dir) => (x ? (x.pct ? price * (1 + dir * x.value) : x.value) : null);
+      held[r.ticker] = have + (r.side === "buy" ? shares : -shares);
+      txns.push({ id: uid(), seq: seq++, date: c.date, ticker: r.ticker, side: r.side, shares, price, spy_price: sp.price,
+        stop: r.side === "buy" ? level(r.stop, -1) : null, target: r.side === "buy" ? level(r.target, 1) : null,
+        note: r.note || "", src: opts.src || "import" });
+    }
+    return { txns, skipped };
+  }
+  /** Smallest starting cash that never goes negative for these trades (rounded up to the dollar). */
+  function cashNeeded(txns) {
+    let cash = 0, low = 0;
+    for (const t of [...txns].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq))) {
+      cash += (t.side === "buy" ? -1 : 1) * t.shares * t.price;
+      low = Math.min(low, cash);
+    }
+    return Math.max(1, Math.ceil(-low));
+  }
+
+  /** Re-read a linked sheet and replace the trades that came from it. Returns a message for the page. */
+  async function syncLinked(state, p, asOf) {
+    const src = p.source;
+    const read = Importer.readRows(await Importer.fetchSheet(src.url, src.tab));
+    if (read.error) throw new Error(read.error);
+    const own = p.txns.filter((t) => t.src !== "sheet");
+    const built = await buildTrades(read.rows, { defaultDate: src.defaultDate || asOf, usePrices: src.usePrices, asOf, src: "sheet",
+      startSeq: own.reduce((m, t) => Math.max(m, t.seq + 1), 0) });
+    const next = { ...p, txns: [...own, ...built.txns], source: { ...src, synced: new Date().toISOString(), skipped: built.skipped.length } };
+    if (src.cash === "auto") next.start_cash = cashNeeded(next.txns);
+    const err = replay(next).error;
+    if (err) throw new Error(`${err} Raise the starting cash or fix the sheet.`);
+    Object.assign(p, next);
+    saveState(state);
+    return `Synced from your sheet: ${built.txns.length} trade${built.txns.length === 1 ? "" : "s"}${built.skipped.length ? `, ${built.skipped.length} row${built.skipped.length === 1 ? "" : "s"} skipped` : ""}.`;
+  }
+
+  /** Everything the page knows about each ticker it can price, keyed by ticker. */
+  function buildMeta(sum) {
+    const meta = Object.fromEntries(sum.stocks.map((r) => [r.ticker, r]));
+    sum.stocks.forEach((r) => research.add(r.ticker));
+    for (const e of sum.extra || []) {
+      extra.set(e.ticker, e);
+      meta[e.ticker] = { ticker: e.ticker, company: e.name, category: e.kind === "fund" ? "Funds & ETFs" : "Other stocks", price: e.price };
+    }
+    for (const b of sum.benchmarks) meta[b.ticker] = { ticker: b.ticker, company: `${b.name} index fund`, category: "Funds & ETFs", price: b.price };
+    return meta;
+  }
+  const covered = (t) => BENCH.includes(t) || research.has(t) || extra.has(t);
+  const tickerCell = (t, meta) => `${research.has(t) ? SS.link(t) : `<b>${F.esc(t)}</b>`} <span class="co">${F.esc(meta[t]?.company || "")}</span>`;
+
   // ---------- page ----------
   window.portfolioPage = async function (app, params) {
     const sum = await SS.summary();
-    const meta = Object.fromEntries(sum.stocks.map((r) => [r.ticker, r]));
-    for (const b of sum.benchmarks) meta[b.ticker] = { ticker: b.ticker, company: `${b.name} index fund`, category: "Index funds", price: b.price };
-    const tickers = [...BENCH, ...sum.stocks.map((r) => r.ticker).sort()];
+    const meta = buildMeta(sum);
+    const tickers = [...BENCH, ...sum.stocks.map((r) => r.ticker), ...extra.keys()].sort();
     const asOf = sum.as_of;
     let state = loadState();
+
+    if (params.get("import")) return showImport(app, state, params.get("import") === "add" && active(state) ? "add" : "new", meta, asOf);
 
     const wantBuy = (params.get("buy") || "").toUpperCase();
     if (wantBuy && !state.portfolios.length) {
@@ -145,19 +219,8 @@
         <h1>Paper portfolio</h1>
         <p class="muted" style="max-width:760px">Practice with fake money at real closing prices, and see whether your picks beat simply
           putting the same dollars into an S&amp;P 500 index fund. Saved in this browser only.</p>
-        <div class="card empty-state">
-          <h2>Start a portfolio</h2>
-          <p class="muted">Start from scratch, or load one of the experiments from the Growth Stocks sheet.</p>
-          <div class="form" style="max-width:520px;margin:12px auto;grid-template-columns:1fr 1fr">
-            <label>Name<input id="np-name" value="My paper portfolio"></label>
-            <label>Starting cash ($)<input id="np-cash" type="number" min="100" step="100" value="10000"></label>
-          </div>
-          <button class="btn primary" id="np-go">Create portfolio</button>
-          <p class="muted small" style="margin-top:18px">Or load from the sheet:</p>
-          <button class="btn" data-preset="papertest">1-week Paper Test ($10,000)</button>
-          <button class="btn" data-preset="playground">1% playground ($1,000)</button>
-        </div>`;
-      bindCreate(app, state);
+        ${createHtml("My paper portfolio")}`;
+      bindCreate(app, state, [], asOf);
       return;
     }
 
@@ -186,7 +249,7 @@
     const avgRisk = riskW ? riskRows.reduce((a, r) => a + meta[r.t].risk_score * r.value, 0) / riskW : null;
     const checks = [];
     const bigCat = catRows.find(([c, v]) => c !== "Cash" && c !== "Index funds" && v / total > 0.4);
-    if (bigCat) checks.push(["serious", "!", `${F.pct(bigCat[1] / total, 0, false)} in ${bigCat[0]}. The Paper Test rule was at most 40% in one category.`]);
+    if (bigCat) checks.push(["serious", "!", `${F.pct(bigCat[1] / total, 0, false)} in ${bigCat[0]}. A common rule of thumb is at most 40% in one area.`]);
     const bigPos = rows.find((r) => r.weight > 0.25 && !BENCH.includes(r.t));
     if (bigPos) checks.push(["serious", "!", `${bigPos.t} is ${F.pct(bigPos.weight, 0, false)} of the portfolio. One bad quarter would hurt a lot.`]);
     const below = rows.filter((r) => r.status[2] === "Below stop");
@@ -206,10 +269,15 @@
         <h1 style="margin:0 12px 0 0">Paper portfolio</h1>
         <select id="pf-select" class="btn" aria-label="Choose portfolio">${state.portfolios.map((x) => `<option value="${x.id}" ${x.id === p.id ? "selected" : ""}>${F.esc(x.name)}</option>`).join("")}</select>
         <button class="btn small" id="pf-new">+ New</button>
+        <a class="btn small" href="#/portfolio?import=add">Import</a>
         <button class="btn small" id="pf-rename">Rename</button>
         <button class="btn small danger" id="pf-delete">Delete</button>
       </div>
       ${flash ? `<p class="notice">${flash}</p>` : ""}
+      ${p.source ? `<p class="linked small"><span class="status s-good"><span class="icon" aria-hidden="true">↻</span></span>
+        Linked to a Google Sheet${p.source.tab ? ` (tab "${F.esc(p.source.tab)}")` : ""}. Refreshes when you open this page${p.source.synced ? `; last read ${F.esc(new Date(p.source.synced).toLocaleString())}` : ""}${p.source.skipped ? `, ${p.source.skipped} row${p.source.skipped === 1 ? "" : "s"} skipped` : ""}.
+        <button class="btn small" id="pf-sync">Refresh now</button> <a href="${F.esc(p.source.url)}" target="_blank" rel="noopener noreferrer">Open sheet</a>
+        <button class="btn small" id="pf-unlink" title="Keep the trades but stop refreshing from the sheet">Unlink</button></p>` : ""}
       <p class="muted small">Started with ${F.money(p.start_cash, 0)}${startDate ? ` · first trade ${F.esc(startDate)}` : ""} · prices are closing prices as of ${F.esc(asOf)}, adjusted for dividends.
         Saved in this browser only.</p>
 
@@ -256,7 +324,7 @@
           <thead><tr><th>Stock</th><th class="r">Shares</th><th class="r">Avg cost</th><th class="r">Price</th><th class="r">Value</th><th class="r">Gain</th><th class="r">Weight</th>
             <th class="r">Stop</th><th class="r">Target</th><th>Status</th><th>Signal today</th><th></th></tr></thead>
           <tbody>${rows.map((r) => `<tr>
-            <td>${BENCH.includes(r.t) ? `<b>${r.t}</b>` : SS.link(r.t)} <span class="co">${F.esc(meta[r.t]?.company || "")}</span></td>
+            <td>${tickerCell(r.t, meta)}</td>
             <td class="r num">${F.num(r.h.shares, r.h.shares < 10 ? 4 : 2)}</td><td class="r num">${F.money(r.h.cost / r.h.shares)}</td>
             <td class="r num">${F.money(r.price)}</td><td class="r num">${F.money(r.value)}</td>
             <td class="r">${F.delta(r.gainPct)} <div class="small num muted">${r.gain >= 0 ? "+" : "-"}${F.money(Math.abs(r.gain))}</div></td>
@@ -288,7 +356,8 @@
             : '<p class="muted">No trades yet.</p>'}
           <details class="backup" style="margin-top:14px"><summary>Back up or restore</summary>
             <p class="small muted">Portfolios live in this browser only. Copy a backup to keep them or move them to another browser.</p>
-            <button class="btn small" id="bk-copy">Copy backup</button>
+            <button class="btn small" id="bk-csv">Download trades (CSV)</button>
+            <button class="btn small" id="bk-copy">Copy full backup</button>
             <div class="form" style="grid-template-columns:1fr;margin-top:10px"><label>Paste a backup to restore (replaces all portfolios)<textarea id="bk-text"></textarea></label></div>
             <button class="btn small" id="bk-restore" style="margin-top:8px">Restore</button> <span class="small" id="bk-msg"></span>
           </details>
@@ -347,7 +416,7 @@
       const t = $("t-ticker").value.trim().toUpperCase();
       const side = $("t-side").value, mode = $("t-mode").value, amt = parseFloat($("t-amount").value), date = $("t-date").value;
       if (!t) { box.textContent = "Pick a ticker and an amount."; return; }
-      if (!tickers.includes(t)) { box.className = "preview error"; box.textContent = `${t} isn't on the research list. Try one from the dropdown, or SPY/QQQ for an index fund.`; return; }
+      if (!covered(t)) { box.className = "preview error"; box.textContent = `StockScope doesn't have prices for ${t} yet. Pick one from the dropdown (${tickers.length} stocks and funds).`; return; }
       let h;
       try { h = await history(t); } catch { box.className = "preview error"; box.textContent = `Couldn't load prices for ${t}.`; return; }
       const c = closeOn(h, date || asOf);
@@ -361,6 +430,7 @@
       let stopPct = parseFloat($("t-stop").value);
       if (!(stopPct >= 0)) {
         stopPct = BENCH.includes(t) ? 10 : null;
+        if (stopPct === null && !research.has(t)) stopPct = extra.get(t)?.kind === "fund" ? 10 : 15;
         if (stopPct === null) { try { stopPct = Math.round(((await SS.load(`data/stocks/${t}.json`)).signals?.stop_pct || 0.15) * 100); } catch { stopPct = 15; } }
       }
       const targetPct = parseFloat($("t-target").value);
@@ -405,7 +475,30 @@
     }));
     if (wantBuy) { preview(); $("t-amount").focus(); $("trade-card").scrollIntoView({ block: "center" }); }
 
-    // backup
+    // linked sheet
+    const doSync = async (quiet) => {
+      try { const msg = await syncLinked(state, p, asOf); rerender(msg); }
+      catch (err) { if (!quiet || !document.querySelector(".notice")) rerender(`Couldn't refresh from the sheet: ${F.esc(err.message)}`); }
+    };
+    if (p.source) {
+      $("pf-sync").addEventListener("click", (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = "Refreshing…"; doSync(false); });
+      $("pf-unlink").addEventListener("click", () => commit(() => {
+        const pf = active(state); delete pf.source; pf.txns.forEach((t) => { if (t.src === "sheet") t.src = "import"; });
+      }, "Unlinked. The trades stay; the sheet is no longer read."));
+      const key = `stockscope.synced.${p.id}`;
+      try {
+        if (!sessionStorage.getItem(key)) { sessionStorage.setItem(key, "1"); doSync(true); }
+      } catch { /* storage blocked: refresh by hand */ }
+    }
+
+    // export + backup
+    $("bk-csv").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([Importer.toCSV(p.txns)], { type: "text/csv" }));
+      a.download = `${p.name.replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "") || "portfolio"}-trades.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
     $("bk-copy").addEventListener("click", async () => {
       try { await navigator.clipboard.writeText(JSON.stringify(loadState())); $("bk-msg").textContent = "Copied."; }
       catch { $("bk-text").value = JSON.stringify(loadState()); $("bk-msg").textContent = "Couldn't reach the clipboard; the backup is in the box above. Copy it from there."; }
@@ -435,11 +528,31 @@
       refs: [{ value: p.start_cash, label: `Starting cash ${F.money(p.start_cash, 0)}` }] });
   };
 
-  function bindCreate(app, state, keep = []) {
+  function createHtml(name) {
+    return `<div class="grid cols-3 start-options">
+      <div class="card"><h2>Start from scratch</h2>
+        <p class="muted small">Pick a starting amount and place trades yourself.</p>
+        <div class="form" style="grid-template-columns:1fr">
+          <label>Name<input id="np-name" value="${F.esc(name)}"></label>
+          <label>Starting cash ($)<input id="np-cash" type="number" min="100" step="100" value="10000"></label>
+        </div>
+        <button class="btn primary" id="np-go" style="margin-top:12px">Create portfolio</button></div>
+      <div class="card"><h2>Import your own</h2>
+        <p class="muted small">Upload a CSV, paste cells from Google Sheets or Excel, or link a Google Sheet that stays in sync.
+          A list of trades or just your current holdings both work.</p>
+        <a class="btn primary" href="#/portfolio?import=new">Import a spreadsheet</a></div>
+      <div class="card"><h2>Try a sample</h2>
+        <p class="muted small">$10,000 across an S&amp;P 500 fund and six stocks, bought a year ago, to see how the page works.</p>
+        <button class="btn" id="np-sample">Load the sample</button></div>
+    </div>`;
+  }
+
+  function bindCreate(app, state, keep, asOf) {
     const go = (p) => {
       const s = { active: p.id, portfolios: [...keep, ...state.portfolios, p] };
       saveState(s); flash = `Created "${F.esc(p.name)}".`;
-      window.portfolioPage(app, new URLSearchParams());
+      if (location.hash !== "#/portfolio") location.hash = "#/portfolio";
+      else window.portfolioPage(app, new URLSearchParams());
     };
     app.querySelector("#np-go").addEventListener("click", () => {
       const cash = parseFloat(app.querySelector("#np-cash").value);
@@ -447,33 +560,190 @@
       go({ id: uid(), name: app.querySelector("#np-name").value.trim() || "My paper portfolio", start_cash: cash,
         created: new Date().toISOString().slice(0, 10), txns: [] });
     });
-    app.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", async () => {
-      b.disabled = true; b.textContent = "Loading prices…";
-      go(await loadPreset(b.dataset.preset));
-    }));
+    app.querySelector("#np-sample").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true; e.currentTarget.textContent = "Loading prices…";
+      go(await loadSample(asOf));
+    });
   }
 
   function showCreate(app, keep) {
-    app.innerHTML = `
-      <h1>New paper portfolio</h1>
-      <div class="card empty-state">
-        <div class="form" style="max-width:520px;margin:12px auto;grid-template-columns:1fr 1fr">
-          <label>Name<input id="np-name" value="Portfolio ${keep.length + 1}"></label>
-          <label>Starting cash ($)<input id="np-cash" type="number" min="100" step="100" value="10000"></label>
-        </div>
-        <button class="btn primary" id="np-go">Create portfolio</button>
-        <p class="muted small" style="margin-top:18px">Or load from the sheet:</p>
-        <button class="btn" data-preset="papertest">1-week Paper Test ($10,000)</button>
-        <button class="btn" data-preset="playground">1% playground ($1,000)</button>
-        <p style="margin-top:16px"><a href="#/portfolio" id="np-cancel">Cancel</a></p>
-      </div>`;
-    const state = { active: null, portfolios: [] };
-    bindCreate(app, state, keep);
+    app.innerHTML = `<h1>New paper portfolio</h1>${createHtml(`Portfolio ${keep.length + 1}`)}
+      <p style="margin-top:16px"><a href="#/portfolio" id="np-cancel">Cancel</a></p>`;
+    SS.summary().then((sum) => bindCreate(app, { active: null, portfolios: [] }, keep, sum.as_of));
     app.querySelector("#np-cancel").addEventListener("click", (e) => {
       e.preventDefault();
       window.portfolioPage(app, new URLSearchParams());
     });
   }
+
+  // ---------- import page ----------
+  async function showImport(app, state, mode, meta, asOf) {
+    await history("SPY");
+    const target = mode === "add" ? active(state) : null;
+    const firstDate = (hist.SPY?.dates || [])[0] || "";
+    const cols = [["Ticker / Symbol", "Required. NVDA, BRK.B, $AAPL all work."],
+      ["Shares / Quantity", "Number of shares. Or give an Amount instead."],
+      ["Amount / Invested / Cost basis", "Dollars spent, if you didn't record shares."],
+      ["Date", "Trade date (2025-01-06, 1/6/2025 or Jan 6, 2025). Blank uses the date you choose below."],
+      ["Action / Side / Type", "Buy or Sell. Blank means buy. Other rows (dividends, transfers) are skipped."],
+      ["Price / Avg cost", "Optional fill price per share. Blank uses that day's closing price."],
+      ["Stop / Target", "Optional. A price (95) or a percent from the fill price (15%)."],
+      ["Note / Reason", "Optional, up to 300 characters."]];
+    app.innerHTML = `
+      <p class="small"><a href="#/portfolio">← Paper portfolio</a></p>
+      <h1>${target ? `Import into "${F.esc(target.name)}"` : "Import a portfolio"}</h1>
+      <p class="muted" style="max-width:780px">Bring trades or holdings from your own spreadsheet. It's read in your browser and saved only on this device:
+        StockScope has no server and no accounts, so it never sees your data. Prices come from StockScope's daily data for
+        ${research.size + extra.size + BENCH.length} stocks and funds.</p>
+
+      <div class="card">
+        <div class="seg" id="im-src" role="tablist" aria-label="Where the data comes from">
+          <button data-src="file" class="on" role="tab">Upload a file</button><button data-src="paste" role="tab">Paste cells</button><button data-src="link" role="tab">Google Sheets link</button>
+        </div>
+        <div class="im-pane" data-pane="file">
+          <label class="drop" id="im-drop"><input type="file" id="im-file" accept=".csv,.tsv,.txt,text/csv,text/tab-separated-values">
+            <b>Choose a CSV file</b> or drop it here
+            <span class="muted small">Google Sheets: File → Download → Comma-separated values. Excel: File → Save As → CSV.</span></label>
+        </div>
+        <div class="im-pane" data-pane="paste" hidden>
+          <div class="form" style="grid-template-columns:1fr"><label>Select the cells in Google Sheets or Excel, including the header row, copy, and paste here
+            <textarea id="im-text" rows="7" placeholder="Date	Ticker	Shares	Price"></textarea></label></div>
+          <button class="btn" id="im-read" style="margin-top:8px">Read pasted cells</button>
+        </div>
+        <div class="im-pane" data-pane="link" hidden>
+          <div class="form" style="grid-template-columns:2fr 1fr">
+            <label>Google Sheets link<input id="im-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/…"></label>
+            <label>Tab name (optional)<input id="im-tab" placeholder="first tab"></label>
+          </div>
+          ${target ? "" : `<label class="check"><input type="checkbox" id="im-keep" checked> Keep it linked: re-read the sheet each time you open the portfolio</label>`}
+          <button class="btn" id="im-fetch" style="margin-top:8px">Load sheet</button>
+          <p class="muted small" style="margin-top:8px">Your browser reads the sheet directly from Google, so it has to be viewable without signing in:
+            <b>Share → General access → Anyone with the link (Viewer)</b>, or <b>File → Share → Publish to web</b>.
+            Anyone who has the link can then open it, so keep account numbers and personal details out of it.
+            Prefer to keep it private? Download it as CSV and use <i>Upload a file</i>.</p>
+        </div>
+
+        <h3 style="margin-top:18px">Options</h3>
+        <div class="form" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
+          ${target ? "" : `<label>Portfolio name<input id="im-name" value="My imported portfolio"></label>
+          <label>Starting cash<select id="im-cashmode"><option value="auto">Just enough for the buys</option><option value="fixed">A fixed amount</option></select></label>
+          <label id="im-cash-wrap" hidden>Amount ($)<input id="im-cash" type="number" min="1" step="100" value="10000"></label>`}
+          <label>Date for rows without one<input id="im-date" type="date" value="${asOf}" max="${asOf}" min="${firstDate}"></label>
+          <label>Fill price<select id="im-prices"><option value="sheet">Sheet's price, if given</option><option value="close">That day's close</option></select></label>
+        </div>
+        <div id="im-result" style="margin-top:16px"></div>
+      </div>
+
+      <details class="card" style="margin-top:16px" ${target ? "" : "open"}><summary><b>What the spreadsheet should look like</b></summary>
+        <p class="small" style="margin-top:10px">One row per trade, or one row per holding. A header row is required; the column names below (and close variants) are recognized in any order.
+          Title rows above the header and a "Total" row are fine. Holdings without dates are bought on the date you choose above, so for a fair comparison with the S&amp;P 500 include real purchase dates.</p>
+        <div class="table-wrap"><table class="wrap"><thead><tr><th>Column</th><th>What goes in it</th></tr></thead>
+          <tbody>${cols.map(([c, d]) => `<tr><td><b>${c}</b></td><td class="small">${d}</td></tr>`).join("")}</tbody></table></div>
+        <p style="margin-top:10px"><a class="btn small" id="im-template" download="stockscope-template.csv" href="data:text/csv;charset=utf-8,${encodeURIComponent(Importer.TEMPLATE)}">Download a template (CSV)</a>
+          <span class="muted small">Open it in Google Sheets (File → Import) or Excel, fill it in, then import it here.</span></p>
+        <p class="muted small">Prices cover the ${research.size} researched stocks, ${extra.size} popular stocks and ETFs, and ${BENCH.join(", ")}, for about the last 5 years
+          (from ${F.esc(firstDate || "late 2021")}). Rows for other tickers or older dates are listed as skipped.</p>
+      </details>`;
+
+    const $ = (id) => document.getElementById(id);
+    let text = null, origin = null;           // last data read, and where it came from
+    const panes = app.querySelectorAll(".im-pane");
+    $("im-src").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      $("im-src").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      panes.forEach((x) => { x.hidden = x.dataset.pane !== b.dataset.src; });
+    });
+    if ($("im-cashmode")) $("im-cashmode").addEventListener("change", () => { $("im-cash-wrap").hidden = $("im-cashmode").value !== "fixed"; show(); });
+    ["im-cash", "im-date", "im-prices"].forEach((id) => $(id) && $(id).addEventListener("change", () => show()));
+
+    const result = $("im-result");
+    const fail = (msg) => { result.innerHTML = `<p class="preview error">${F.esc(msg)}</p>`; };
+    const opts = () => ({ defaultDate: $("im-date").value || asOf, usePrices: $("im-prices").value === "sheet", asOf });
+
+    async function show() {
+      if (text === null) return;
+      const read = Importer.readRows(text);
+      if (read.error) return fail(read.error);
+      result.innerHTML = '<p class="muted">Looking up prices…</p>';
+      const existing = target ? target.txns : [];
+      const built = await buildTrades(read.rows, { ...opts(), existing,
+        startSeq: existing.reduce((m, t) => Math.max(m, t.seq + 1), 0), src: "import" });
+      const skipped = [...read.issues, ...built.skipped].sort((a, b) => a.line - b.line);
+      let cash, err = null, raiseTo = null;
+      if (target) {
+        cash = target.start_cash;
+        err = replay({ ...target, txns: [...existing, ...built.txns] }).error;
+        if (err) raiseTo = Math.max(target.start_cash, cashNeeded([...existing, ...built.txns]));
+      } else {
+        cash = $("im-cashmode").value === "auto" ? cashNeeded(built.txns) : parseFloat($("im-cash").value);
+        if (!(cash > 0)) err = "Enter a starting cash amount.";
+        else err = replay({ start_cash: cash, txns: built.txns }).error;
+      }
+      const buys = built.txns.filter((t) => t.side === "buy"), sells = built.txns.length - buys.length;
+      const spent = buys.reduce((a, t) => a + t.shares * t.price, 0);
+      result.innerHTML = `
+        <p><b>${built.txns.length} trade${built.txns.length === 1 ? "" : "s"} ready</b> (${buys.length} buy${buys.length === 1 ? "" : "s"}${sells ? `, ${sells} sell${sells === 1 ? "" : "s"}` : ""}, ${F.money(spent)} bought)
+          from ${F.esc(origin?.label || "your data")}, header on line ${read.headerLine}.
+          ${skipped.length ? `<span class="down">${skipped.length} row${skipped.length === 1 ? "" : "s"} skipped.</span>` : ""}
+          ${target ? "" : `Starting cash: <b>${F.money(cash)}</b>${$("im-cashmode").value === "auto" ? " (just enough)" : ""}.`}</p>
+        ${err ? `<p class="preview error">${F.esc(err)}${target ? ` "${F.esc(target.name)}" started with ${F.money(target.start_cash)}.` : " Choose \"Just enough for the buys\" or a larger amount."}</p>` : ""}
+        ${built.txns.length ? `<div class="table-wrap" style="max-height:340px"><table><thead><tr><th>Date</th><th>Ticker</th><th></th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th class="r">Stop</th><th class="r">Target</th></tr></thead>
+          <tbody>${built.txns.map((t) => `<tr><td class="num">${t.date}</td><td>${tickerCell(t.ticker, meta)}</td>
+            <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span></td>
+            <td class="r num">${F.num(t.shares, 4)}</td><td class="r num">${F.money(t.price)}</td><td class="r num">${F.money(t.shares * t.price)}</td>
+            <td class="r num">${t.stop ? F.money(t.stop) : "—"}</td><td class="r num">${t.target ? F.money(t.target) : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
+        ${skipped.length ? `<details style="margin-top:10px" ${built.txns.length ? "" : "open"}><summary class="small">Skipped rows</summary><ul class="small">
+          ${skipped.map((x) => `<li>Line ${x.line}${x.ticker ? ` (${F.esc(x.ticker)})` : ""}: ${F.esc(x.reason)}</li>`).join("")}</ul></details>` : ""}
+        <button class="btn primary" id="im-go" style="margin-top:12px" ${err || !built.txns.length ? "disabled" : ""}>
+          ${target ? `Add ${built.txns.length} trade${built.txns.length === 1 ? "" : "s"} to "${F.esc(target.name)}"` : "Create portfolio"}</button>
+        ${target && err && built.txns.length ? `<button class="btn" id="im-raise" style="margin-top:12px">Raise starting cash to ${F.money(raiseTo)} and add them</button>` : ""}`;
+      const add = (newCash) => {
+        if (newCash) target.start_cash = newCash;
+        target.txns.push(...built.txns);
+        saveState(state);
+        flash = `Added ${built.txns.length} trades from ${F.esc(origin.label)}${newCash ? `; starting cash is now ${F.money(newCash)}` : ""}.`;
+        location.hash = "#/portfolio";
+      };
+      if ($("im-raise")) $("im-raise").addEventListener("click", () => add(raiseTo));
+      $("im-go").addEventListener("click", () => {
+        if (target) return add(null);
+        const linked = origin.link && $("im-keep")?.checked;
+        const p = { id: uid(), name: $("im-name").value.trim() || "My imported portfolio", start_cash: cash,
+          created: asOf, txns: built.txns.map((t) => ({ ...t, src: linked ? "sheet" : "import" })) };
+        if (linked) p.source = { kind: "link", url: origin.link.url, tab: origin.link.tab, cash: $("im-cashmode").value,
+          usePrices: opts().usePrices, defaultDate: $("im-date").value, synced: new Date().toISOString(), skipped: skipped.length };
+        state.portfolios.push(p); state.active = p.id; saveState(state);
+        try { sessionStorage.setItem(`stockscope.synced.${p.id}`, "1"); } catch { /* fine */ }
+        flash = `Created "${F.esc(p.name)}" with ${built.txns.length} trades.`;
+        location.hash = "#/portfolio";
+      });
+    }
+
+    const take = (t, o) => { text = t; origin = o; show(); };
+    const readFile = (file) => {
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) return fail("That file is over 2 MB. Export just the trades or holdings tab.");
+      const r = new FileReader();
+      r.onload = () => take(String(r.result), { label: file.name });
+      r.onerror = () => fail("Couldn't read that file.");
+      r.readAsText(file);
+    };
+    $("im-file").addEventListener("change", (e) => readFile(e.target.files[0]));
+    const drop = $("im-drop");
+    drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
+    drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+    drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); readFile(e.dataTransfer.files[0]); });
+    $("im-read").addEventListener("click", () => take($("im-text").value, { label: "the pasted cells" }));
+    $("im-fetch").addEventListener("click", async (e) => {
+      const btn = e.currentTarget, url = $("im-url").value.trim(), tab = $("im-tab").value.trim();
+      if (!url) { $("im-url").focus(); return; }
+      btn.disabled = true; btn.textContent = "Loading…";
+      try { take(await Importer.fetchSheet(url, tab), { label: "your Google Sheet", link: { url, tab } }); }
+      catch (err) { fail(err.message); }
+      finally { btn.disabled = false; btn.textContent = "Load sheet"; }
+    });
+  }
+
   // read-only helpers for the Alerts page
   window.Paper = { loadState, replay };
 })();

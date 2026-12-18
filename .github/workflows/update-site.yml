@@ -27,6 +27,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt pytest
       - run: python -m pytest -q
+      - run: node --test tests/js/*.test.mjs
       - name: Build data (Yahoo Finance + SEC 13F)
         env:
           # The SEC asks automated tools to identify themselves. Set this repository
