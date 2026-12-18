@@ -72,11 +72,12 @@
     }
     // x ticks: ~6 evenly spaced dates
     const n = Math.min(6, dates.length, Math.max(2, Math.floor(W / 95)));
+    const shortSpan = (new Date(dates[dates.length - 1]) - new Date(dates[0])) / 864e5 < 120;
     for (let k = 0; k < n; k++) {
       const i = Math.round((k / Math.max(1, n - 1)) * (dates.length - 1));
-      const [yy, mm] = dates[i].split("-");
+      const [yy, mm, dd] = dates[i].split("-");
       const tx = el("text", { x: x(i), y: H - 6, "text-anchor": k === 0 ? "start" : k === n - 1 ? "end" : "middle" }, axis);
-      tx.textContent = `${MONTHS[+mm - 1]} '${yy.slice(2)}`;
+      tx.textContent = shortSpan ? `${MONTHS[+mm - 1]} ${+dd}` : `${MONTHS[+mm - 1]} '${yy.slice(2)}`;
     }
 
     for (const s of series) {
@@ -102,7 +103,7 @@
     for (const ref of opts.refs || []) {
       if (ref.value < min || ref.value > max) continue;
       el("line", { x1: m.l, x2: W - m.r, y1: y(ref.value), y2: y(ref.value), stroke: css("--text-2"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
-      const t = el("text", { x: m.l + 4, y: y(ref.value) - 5, fill: css("--text-2"), "font-size": 11 }, svg);
+      const t = el("text", { x: W - m.r - 4, y: y(ref.value) - 5, "text-anchor": "end", fill: css("--text-2"), "font-size": 11 }, svg);
       t.textContent = ref.label;
     }
 

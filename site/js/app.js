@@ -383,7 +383,8 @@
       <div class="stock-head">
         <div>
           <div class="muted small"><a href="#/screener?cat=${encodeURIComponent(sh.category)}">${F.esc(sh.category)}</a> · ${F.esc(sh.sector)} · ${F.esc(sh.size)} cap</div>
-          <h1>${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span></h1>
+          <h1>${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span>
+            <a class="btn" href="#/portfolio?buy=${encodeURIComponent(d.ticker)}">+ Paper trade</a></h1>
           <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} today
             <span class="muted small">· close of ${F.esc(q.date)}${d.next_earnings ? ` · next earnings ${F.esc(d.next_earnings)}` : ""}</span></div>
         </div>
@@ -564,6 +565,9 @@
   function learn() { setNav("learn"); app.innerHTML = window.LEARN_HTML; }
   function method() { setNav("method"); app.innerHTML = window.METHOD_HTML; }
 
+  // helpers shared with portfolio.js
+  window.SS = { load, summary, link, starBtn };
+
   // ---------- router ----------
   async function route() {
     const hash = location.hash.replace(/^#\/?/, "");
@@ -575,6 +579,7 @@
       if (parts[0] === "stock" && parts[1]) await stock(decodeURIComponent(parts[1]).toUpperCase());
       else if (parts[0] === "screener") await screener(params);
       else if (parts[0] === "investors") await investorsPage();
+      else if (parts[0] === "portfolio") { setNav("portfolio"); await window.portfolioPage(app, params); }
       else if (parts[0] === "learn") learn();
       else if (parts[0] === "method") method();
       else await home();

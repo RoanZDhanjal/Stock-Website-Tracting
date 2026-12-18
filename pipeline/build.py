@@ -385,12 +385,17 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
 
     print("Benchmarks...")
     market = yfdata.fetch_prices("SPY", "5y")
-    bench = []
+    bench, bench_history = [], {}
     for t, label in BENCHMARKS.items():
         p = market if t == "SPY" else yfdata.fetch_prices(t, "5y")
         bench.append({"ticker": t, "name": label, "price": num(p.iloc[-1], 2),
                       "change_1d": pct_change(p, 1), "change_ytd": ytd_change(p), "change_1y": pct_change(p, 252),
                       "spark": [num(v, 2) for v in p.values[-63:]]})
+        bench_history[t] = {"name": label, "dates": [d.strftime("%Y-%m-%d") for d in p.index],
+                            "close": [num(v, 2) for v in p.values]}
+    (OUT / "stocks").mkdir(parents=True, exist_ok=True)
+    with open(OUT / "benchmarks.json", "w") as fh:     # used by the paper portfolio
+        json.dump(bench_history, fh, separators=(",", ":"))
 
     print(f"Analysing {len(rows)} stocks...")
     stocks, errors = {}, []
