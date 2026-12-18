@@ -37,14 +37,20 @@ FACTORS: dict[str, list[tuple[str, bool]]] = {
         ("change_1y", True),
         ("vs_sma200", True),
     ],
+    "revisions": [                        # are analysts raising or cutting next year's EPS estimate?
+        ("eps_rev_30d", True),
+        ("eps_rev_90d", True),
+        ("eps_rev_breadth", True),        # (raised - cut) / (raised + cut), last 30 days
+    ],
     "safety": [
         ("risk_score", False),            # 1-10 from stock_risk.scoring
         ("debt_to_equity", False),
+        ("short_pct_float", False),       # share of the float sold short
     ],
 }
 
 # How much each factor counts toward the overall score.
-WEIGHTS = {"value": 0.20, "growth": 0.25, "profitability": 0.20, "momentum": 0.15, "safety": 0.20}
+WEIGHTS = {"value": 0.15, "growth": 0.20, "profitability": 0.20, "momentum": 0.15, "revisions": 0.15, "safety": 0.15}
 
 GRADES = [(92, "A+"), (85, "A"), (78, "A-"), (70, "B+"), (62, "B"), (55, "B-"),
           (47, "C+"), (40, "C"), (33, "C-"), (25, "D+"), (17, "D"), (10, "D-"), (0, "F")]

@@ -4,7 +4,7 @@
   const app = document.getElementById("app");
   const cache = {};
   const WL_KEY = "stockscope.watchlist";
-  const FACTOR_NAMES = { value: "Value", growth: "Growth", profitability: "Profitability", momentum: "Momentum", safety: "Safety" };
+  const FACTOR_NAMES = { value: "Value", growth: "Growth", profitability: "Profitability", momentum: "Momentum", revisions: "Revisions", safety: "Safety" };
 
   // ---------- data ----------
   async function load(path) {
@@ -160,9 +160,9 @@
       <div class="grid cols-3" style="margin-top:16px">
         <div class="card span-2">
           <h2>Top rated <a class="small" href="#/screener">See all →</a></h2>
-          <p class="card-sub">Highest overall quant score: value, growth, profitability, momentum and safety, graded against the rest of the list.</p>
+          <p class="card-sub">Highest overall quant score: value, growth, profitability, momentum, estimate revisions and safety, graded against the rest of the list.</p>
           <div class="table-wrap"><table>
-            <thead><tr><th></th><th>Stock</th><th class="r">Quant</th><th>V</th><th>G</th><th>P</th><th>M</th><th>S</th><th>Signal</th></tr></thead>
+            <thead><tr><th></th><th>Stock</th><th class="r">Quant</th>${Object.values(FACTOR_NAMES).map((l) => `<th title="${l}">${l[0]}</th>`).join("")}<th>Signal</th></tr></thead>
             <tbody>${top.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
               <td class="r">${quantCell(r.quant)}</td>${Object.keys(FACTOR_NAMES).map((k) => `<td>${F.grade(r.grades[k])}</td>`).join("")}
               <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
@@ -274,7 +274,7 @@
           <tbody></tbody></table></div>
       </div>
       <div class="compare-bar"><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
-      <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Grades: V = value, G = growth, P = profitability, M = momentum, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
+      <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
     document.getElementById("f-cat").value = state.cat;
 
     const val = (r, key) => {
@@ -368,7 +368,7 @@
     const price = q.price;
 
     const factorBars = Object.entries(FACTOR_NAMES).map(([k, l]) => {
-      const x = g.factors[k];
+      const x = g.factors[k] || {};
       return `<div class="factor-row"><span>${l}</span><div class="bar-track"><div class="bar-fill" style="width:${x.score ?? 0}%;background:var(--series-1)"></div></div>${F.grade(x.grade)}</div>`;
     }).join("");
 
@@ -430,6 +430,20 @@
       : '<p class="muted">None of the 13 tracked funds reported a position in their latest 13F.</p>';
 
     const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+    const estimatesHtml = F.ok(f.eps_estimate) ? `
+      <h3 style="margin-top:16px">Are estimates rising?</h3>
+      ${kv([[`EPS estimate, ${F.esc(f.eps_period)}`, f.eps_estimate < 0 ? `-${F.money(-f.eps_estimate)} <span class="muted small">(a loss)</span>` : F.money(f.eps_estimate)], ["Change, last 30 days", F.delta(f.eps_rev_30d, 1)],
+        ["Change, last 90 days", F.delta(f.eps_rev_90d, 1)],
+        ["Analysts, last 30 days", F.ok(f.eps_up_30d) ? `<span class="up">${f.eps_up_30d} raised</span> · <span class="down">${f.eps_down_30d} cut</span>` : "—"]])}
+      <p class="muted small">${f.eps_rev_90d > 0.02 ? "Analysts have been raising their profit forecasts." : f.eps_rev_90d < -0.02 ? "Analysts have been cutting their profit forecasts." : "Profit forecasts have barely moved."}
+        Big funds watch this closely: stocks tend to follow the direction of estimate changes.</p>` : "";
+    const shortHtml = F.ok(f.short_pct_float) ? `
+      <h3 style="margin-top:16px">Short interest</h3>
+      ${kv([["Share of float sold short", F.pct(f.short_pct_float, 1, false)], ["Days to cover", F.num(f.short_ratio, 1)],
+        ["Change vs prior month", F.pct(f.short_change, 0)], ["As of", F.esc(f.short_date || "—")]])}
+      <p class="muted small">${f.short_pct_float >= 0.15 ? "Heavily shorted: many investors are betting it falls. That adds risk, and good news can force a sharp \"short squeeze\" rally." : f.short_pct_float >= 0.05 ? "Moderately shorted." : "Few investors are betting against it."}
+        Exchange data, published twice a month.</p>` : "";
+
 
     app.innerHTML = `
       <div class="stock-head">
@@ -512,7 +526,7 @@
             ["Free cash flow", F.compact(f.fcf)], ["Debt / equity", F.num(f.debt_to_equity, 2)], ["Current ratio", F.num(f.current_ratio, 2)], ["Dividend yield", F.pct(f.dividend_yield, 2, false)],
             ["52-wk range", `${F.money(f.fifty_two_week_low)} – ${F.money(f.fifty_two_week_high)}`], ["Beta", F.num(rk.values.beta, 2)]])}
         </div>
-        <div class="card"><h2>Analyst price targets</h2>${analystBar}</div>
+        <div class="card"><h2>Analyst price targets</h2>${analystBar}${estimatesHtml}${shortHtml}</div>
       </div>
 
       <div class="grid cols-3" style="margin-top:16px">

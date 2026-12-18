@@ -45,8 +45,15 @@
       ["Quant score (1-5)", (d) => d.grades.quant, (v) => F.num(v, 2), "high"],
       ["Rank on the list", (d) => d.grades.rank, (v, d) => `${v} of ${d.grades.out_of}`, "low"],
     ]],
-    ["Factor grades", ["value", "growth", "profitability", "momentum", "safety"].map((k) =>
-      [k[0].toUpperCase() + k.slice(1), (d) => d.grades.factors[k].score, (v, d) => F.grade(d.grades.factors[k].grade), "high"])],
+    ["Factor grades", ["value", "growth", "profitability", "momentum", "revisions", "safety"].map((k) =>
+      [k[0].toUpperCase() + k.slice(1), (d) => d.grades.factors[k]?.score, (v, d) => F.grade(d.grades.factors[k]?.grade), "high"])],
+    ["Estimates & short interest", [
+      ["EPS estimate change, 30 days", (d) => d.fundamentals.eps_rev_30d, (v) => F.delta(v, 1), "high"],
+      ["EPS estimate change, 90 days", (d) => d.fundamentals.eps_rev_90d, (v) => F.delta(v, 1), "high"],
+      ["Analysts raising vs cutting (30d)", (d) => d.fundamentals.eps_rev_breadth, (v, d) => `${d.fundamentals.eps_up_30d} up · ${d.fundamentals.eps_down_30d} down`, "high"],
+      ["Share of float sold short", (d) => d.fundamentals.short_pct_float, (v) => F.pct(v, 1, false), "low"],
+      ["Days to cover", (d) => d.fundamentals.short_ratio, (v) => F.num(v, 1), "low"],
+    ]],
     ["Risk", [
       ["Risk score (1-10)", (d) => d.risk.score, (v, d) => F.risk(d.risk.level, v), "low"],
       ["Volatility", (d) => d.risk.values.volatility, (v) => F.pct(v, 0, false) + "/yr", "low"],

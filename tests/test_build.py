@@ -47,3 +47,33 @@ def test_load_extra_dedupes_and_skips_covered(tmp_path):
     assert [r["ticker"] for r in rows] == ["VOO", "AAPL"]
     assert rows[0] == {"ticker": "VOO", "name": "Vanguard S&P 500 ETF", "kind": "fund"}
     assert build.load_extra(tmp_path / "missing.csv") == []
+
+
+def test_revisions_from_yahoo_tables():
+    trend = pd.DataFrame({"current": [9.6, 16.0], "7daysAgo": [9.6, 16.0], "30daysAgo": [9.3, 15.0],
+                          "90daysAgo": [9.3, 20.0]}, index=["0y", "+1y"])
+    revs = pd.DataFrame({"upLast7days": [1, 1], "upLast30days": [40, 30], "downLast30days": [2, 10],
+                         "downLast7Days": [0, 0]}, index=["0y", "+1y"])
+    r = build.revisions_from_tables(trend, revs)
+    assert r["eps_period"] == "next fiscal year" and r["eps_estimate"] == 16.0
+    assert r["eps_rev_30d"] == round(1 / 15, 4) and r["eps_rev_90d"] == -0.2
+    assert (r["eps_up_30d"], r["eps_down_30d"], r["eps_rev_breadth"]) == (30, 10, 0.5)
+
+
+def test_revisions_handle_losses_missing_rows_and_no_data():
+    trend = pd.DataFrame({"current": [-1.2, float("nan")], "30daysAgo": [-1.0, 1.0], "90daysAgo": [0.01, 1.0]},
+                         index=["0y", "+1y"])
+    r = build.revisions_from_tables(trend, None)
+    assert r["eps_period"] == "this fiscal year"
+    assert r["eps_rev_30d"] == -0.2          # a bigger loss is a cut, even though the number got "smaller"
+    assert r["eps_rev_90d"] is None          # base too close to zero to give a meaningful percent
+    assert r["eps_up_30d"] is None
+    assert build.revisions_from_tables(None, None) == dict.fromkeys(build.REVISION_KEYS)
+    assert build.revisions_from_tables(pd.DataFrame(), pd.DataFrame())["eps_estimate"] is None
+
+
+def test_short_interest_from_info():
+    s = build.short_interest_from_info({"shortPercentOfFloat": 0.2079, "shortRatio": 3.34, "sharesShort": 120,
+                                        "sharesShortPriorMonth": 100, "dateShortInterest": 1795996800})
+    assert s == {"short_pct_float": 0.2079, "short_ratio": 3.34, "short_change": 0.2, "short_date": "2026-11-30"}
+    assert build.short_interest_from_info({})["short_pct_float"] is None

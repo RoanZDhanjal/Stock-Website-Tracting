@@ -221,7 +221,70 @@ def fundamentals_from_info(info: dict, ticker: str) -> dict:
         "analyst_rating_mean": num(info.get("recommendationMean"), 2),   # 1 = strong buy, 5 = sell
         "analyst_count": info.get("numberOfAnalystOpinions"),
         "analyst_upside": num(target / price - 1) if target and price else None,
+        **short_interest_from_info(info),
     }
+
+
+def short_interest_from_info(info: dict) -> dict:
+    """Short interest as Yahoo reports it (exchange data, published twice a month)."""
+    shares, prior, when = info.get("sharesShort"), info.get("sharesShortPriorMonth"), info.get("dateShortInterest")
+    try:
+        date = datetime.fromtimestamp(int(when), timezone.utc).strftime("%Y-%m-%d") if when else None
+    except (TypeError, ValueError, OSError):
+        date = None
+    return {
+        "short_pct_float": num(info.get("shortPercentOfFloat")),
+        "short_ratio": num(info.get("shortRatio"), 2),          # days to cover at average volume
+        "short_change": num(shares / prior - 1) if shares and prior else None,
+        "short_date": date,
+    }
+
+
+REVISION_KEYS = ("eps_period", "eps_estimate", "eps_rev_30d", "eps_rev_90d", "eps_up_30d", "eps_down_30d",
+                 "eps_rev_breadth")
+
+
+def revisions_from_tables(trend: pd.DataFrame | None, revs: pd.DataFrame | None) -> dict:
+    """How analysts' EPS estimate for the next fiscal year has moved (this year's if next is missing)."""
+    out = dict.fromkeys(REVISION_KEYS)
+    if trend is None or getattr(trend, "empty", True):
+        return out
+    trend = trend.rename(columns=str.lower)
+    period = next((p for p in ("+1y", "0y") if p in trend.index and _ok(trend.loc[p].get("current"))), None)
+    if period is None:
+        return out
+    row = trend.loc[period]
+    cur = float(row["current"])
+
+    def change(col):
+        old = row.get(col)
+        return num((cur - old) / abs(old)) if _ok(old) and abs(old) >= 0.05 else None
+
+    out.update(eps_period="next fiscal year" if period == "+1y" else "this fiscal year",
+               eps_estimate=num(cur, 2), eps_rev_30d=change("30daysago"), eps_rev_90d=change("90daysago"))
+    if revs is not None and not getattr(revs, "empty", True) and period in revs.index:
+        r = revs.rename(columns=str.lower).loc[period]
+        up, down = r.get("uplast30days"), r.get("downlast30days")
+        if _ok(up) and _ok(down):
+            out.update(eps_up_30d=int(up), eps_down_30d=int(down),
+                       eps_rev_breadth=num((up - down) / (up + down)) if up + down else 0.0)
+    return out
+
+
+def _ok(x) -> bool:
+    try:
+        return x is not None and not math.isnan(float(x))
+    except (TypeError, ValueError):
+        return False
+
+
+def estimate_revisions(ticker: str) -> dict:
+    import yfinance as yf
+    try:
+        tk = yf.Ticker(ticker)
+        return revisions_from_tables(tk.eps_trend, tk.eps_revisions)
+    except Exception:
+        return dict.fromkeys(REVISION_KEYS)
 
 
 def insider_summary(ticker: str, days: int = 183) -> dict:
@@ -269,6 +332,7 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
     prices = yfdata.fetch_prices(t, f"{BACKTEST_YEARS}y")
     info = fetch_info(t)
     f = fundamentals_from_info(info, t)
+    f.update(estimate_revisions(t))
     fund = Fundamentals(name=f["name"], sector=row["sector"], pe_ratio=f["trailing_pe"],
                         debt_to_equity=f["debt_to_equity"], profit_margin=f["profit_margin"],
                         revenue_growth=f["revenue_growth"], market_cap=f["market_cap"])
@@ -351,6 +415,8 @@ def grade_inputs(s: dict) -> dict:
         "profit_margin": f["profit_margin"], "roe": f["roe"], "fcf_margin": f["fcf_margin"],
         "change_3m": q["change_3m"], "change_6m": q["change_6m"], "change_1y": q["change_1y"],
         "vs_sma200": q["vs_sma200"], "risk_score": s["risk"]["score"], "debt_to_equity": f["debt_to_equity"],
+        "eps_rev_30d": f.get("eps_rev_30d"), "eps_rev_90d": f.get("eps_rev_90d"),
+        "eps_rev_breadth": f.get("eps_rev_breadth"), "short_pct_float": f.get("short_pct_float"),
     }
 
 
@@ -377,6 +443,7 @@ def summary_row(s: dict) -> dict:
         "market_cap": f["market_cap"], "forward_pe": f["forward_pe"], "revenue_growth": f["revenue_growth"],
         "profit_margin": f["profit_margin"], "analyst_upside": f["analyst_upside"],
         "analyst_rating": f["analyst_rating"], "projected_growth": s["sheet"]["projected_growth"],
+        "eps_rev_90d": f.get("eps_rev_90d"), "short_pct_float": f.get("short_pct_float"),
         "risk_score": s["risk"]["score"], "risk_level": s["risk"]["level"],
         "trend": sig.get("trend"), "rsi": sig.get("rsi"), "signal": sig.get("action"),
         "signal_prev": prev, "signal_since": since,
