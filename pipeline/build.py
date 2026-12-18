@@ -1,6 +1,7 @@
 """Build the JSON data files the website reads.
 
-    python -m pipeline.build                 # all stocks in data/watchlist.csv + 13F funds
+    python -m pipeline.build                 # all stocks in the Google Sheet + 13F funds
+    python -m pipeline.build --no-sheet      # use data/watchlist.csv instead of the sheet
     python -m pipeline.build --only NVDA AMD # quick test on a few tickers
     python -m pipeline.build --no-funds      # skip SEC 13F downloads
 
@@ -14,6 +15,7 @@ import argparse
 import csv
 import json
 import math
+import os
 import re
 import sys
 import time
@@ -24,7 +26,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import alerts, ratings
+from . import alerts, ratings, sheet
 from .stock_risk import data as yfdata
 from .stock_risk import investors, metrics, timing
 from .stock_risk.scoring import TOLERANCE, Fundamentals, score
@@ -72,11 +74,34 @@ def ytd_change(prices: pd.Series):
 def load_watchlist(path: Path = WATCHLIST) -> list[dict]:
     with open(path, newline="") as f:
         rows = list(csv.DictReader(f))
+    return _clean_watchlist(rows)
+
+
+def _clean_watchlist(rows: list[dict]) -> list[dict]:
     for r in rows:
         r["ticker"] = r["ticker"].strip().upper()
         g = r.get("projected_growth", "").strip()
         r["projected_growth"] = float(g) / 100 if g else None
     return rows
+
+
+def load_research_list(use_sheet: bool = True, config: Path = sheet.CONFIG,
+                       backup: Path = WATCHLIST) -> tuple[list[dict], str]:
+    """The research list from the Google Sheet, or the backup CSV if the sheet can't be read."""
+    cfg = sheet.load_config(config) if use_sheet else None
+    if cfg:
+        try:
+            rows, warnings = sheet.fetch_rows(cfg)
+            for w in warnings:
+                print(f"  Sheet warning: {w}")
+            print(f"Research list: {len(rows)} companies from the Google Sheet ('{cfg.get('tab', '')}').")
+            return _clean_watchlist(rows), "sheet"
+        except Exception as e:
+            msg = f"Could not read the Google Sheet ({e}); using {backup.name} instead."
+            print(f"::warning::{msg}" if os.environ.get("GITHUB_ACTIONS") else f"WARNING: {msg}")
+    rows = load_watchlist(backup)
+    print(f"Research list: {len(rows)} companies from {backup.name}.")
+    return rows, "file"
 
 
 _SUFFIXES = {"inc", "corp", "corporation", "co", "company", "ltd", "limited", "plc", "holdings",
@@ -454,8 +479,9 @@ def alert_feed(stocks: list[dict], days: int = FEED_DAYS) -> list[dict]:
     return feed
 
 
-def build(only: list[str] | None = None, with_funds: bool = True, workers: int = 4, with_extra: bool = True) -> int:
-    rows = load_watchlist()
+def build(only: list[str] | None = None, with_funds: bool = True, workers: int = 4, with_extra: bool = True,
+          use_sheet: bool = True) -> int:
+    rows, list_source = load_research_list(use_sheet)
     if only:
         wanted = {t.upper() for t in only}
         rows = [r for r in rows if r["ticker"] in wanted]
@@ -523,6 +549,7 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
     summary = {
         "generated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
         "as_of": as_of,
+        "list_source": list_source,
         "benchmarks": bench,
         "categories": list(dict.fromkeys(r["category"] for r in rows)),
         "stocks": [summary_row(s) for s in ranked],
@@ -546,9 +573,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--only", nargs="+", help="build just these tickers (for testing)")
     ap.add_argument("--no-funds", action="store_true", help="skip SEC 13F fund downloads")
     ap.add_argument("--no-extra", action="store_true", help="skip the extra price-only tickers")
+    ap.add_argument("--no-sheet", action="store_true", help="use data/watchlist.csv instead of the Google Sheet")
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args(argv)
-    return build(args.only, not args.no_funds, args.workers, with_extra=not (args.no_extra or args.only))
+    return build(args.only, not args.no_funds, args.workers, with_extra=not (args.no_extra or args.only),
+                 use_sheet=not args.no_sheet)
 
 
 if __name__ == "__main__":

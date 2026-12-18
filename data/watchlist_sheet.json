@@ -1,0 +1,7 @@
+{
+  "about": "The research list is read from this Google Sheet on every build. It must stay shared as 'Anyone with the link can view'. If it can't be read, the build uses data/watchlist.csv instead.",
+  "id": "1LJ5hqz4PP2LxoSNy3hwX12adKTFrJHwP-WONvko6StA",
+  "gid": 928384646,
+  "tab": "Growth Stocks",
+  "url": "https://docs.google.com/spreadsheets/d/1LJ5hqz4PP2LxoSNy3hwX12adKTFrJHwP-WONvko6StA/edit"
+}
