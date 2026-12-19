@@ -322,7 +322,7 @@
         <h2>Holdings</h2>
         ${rows.length ? `<div class="table-wrap"><table>
           <thead><tr><th>Stock</th><th class="r">Shares</th><th class="r">Avg cost</th><th class="r">Price</th><th class="r">Value</th><th class="r">Gain</th><th class="r">Weight</th>
-            <th class="r">Stop</th><th class="r">Target</th><th>Status</th><th>Signal today</th><th></th></tr></thead>
+            <th class="r">Stop</th><th class="r">Target</th><th>Status</th><th>Signal today</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>${rows.map((r) => `<tr>
             <td>${tickerCell(r.t, meta)}</td>
             <td class="r num">${F.num(r.h.shares, r.h.shares < 10 ? 4 : 2)}</td><td class="r num">${F.money(r.h.cost / r.h.shares)}</td>
@@ -347,8 +347,8 @@
         </div>
         <div class="card">
           <h2>Trade history</h2>
-          ${txns.length ? `<div class="table-wrap" style="max-height:420px"><table><thead><tr><th>Date</th><th></th><th>Ticker</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th></th></tr></thead>
-            <tbody>${txns.map((t) => `<tr title="${F.esc(t.note || "")}"><td class="num">${t.date}</td>
+          ${txns.length ? `<div class="table-wrap" style="max-height:420px"><table><thead><tr><th>Date</th><th>Type</th><th>Ticker</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody>${txns.map((t) => `<tr title="${F.esc(t.note || "")}"><td class="num">${F.date(t.date)}</td>
               <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span></td>
               <td><b>${F.esc(t.ticker)}</b>${t.note ? `<span class="muted small note-cell">${F.esc(t.note)}</span>` : ""}</td>
               <td class="r num">${F.num(t.shares, 4)}</td><td class="r num">${F.money(t.price)}</td><td class="r num">${F.money(t.shares * t.price)}</td>
@@ -425,7 +425,7 @@
       const stNow = replay(p, c.date);
       const held = st.holdings[t]?.shares || 0;
       let shares = mode === "usd" ? amt / c.price : mode === "shares" ? amt : held;
-      if (mode !== "all" && !(amt > 0)) { box.textContent = `${t} closed at ${F.money(c.price)} on ${c.date}. Enter an amount.`; return; }
+      if (mode !== "all" && !(amt > 0)) { box.textContent = `${t} closed at ${F.money(c.price)} on ${F.date(c.date)}. Enter an amount.`; return; }
       const cost = shares * c.price;
       let stopPct = parseFloat($("t-stop").value);
       if (!(stopPct >= 0)) {
@@ -435,7 +435,7 @@
       }
       const targetPct = parseFloat($("t-target").value);
       quote = { t, side, shares, price: c.price, date: c.date, spy: sp.price, stopPct, targetPct: targetPct > 0 ? targetPct : null };
-      const dateNote = c.date !== date ? ` (${date} wasn't a trading day, so this uses the ${c.date} close)` : "";
+      const dateNote = c.date !== date ? ` (${F.date(date)} wasn't a trading day, so this uses the ${F.date(c.date)} close)` : "";
       if (side === "buy") {
         box.innerHTML = `Buy <b>${F.num(shares, 4)}</b> shares of <b>${t}</b> at ${F.money(c.price)} = <b>${F.money(cost)}</b>${dateNote}.<br>
           Stop-loss ${F.money(c.price * (1 - stopPct / 100))} (-${stopPct}%)${quote.targetPct ? ` · target ${F.money(c.price * (1 + quote.targetPct / 100))} (+${quote.targetPct}%)` : ""}.
@@ -462,7 +462,7 @@
           stop: q.side === "buy" ? q.price * (1 - q.stopPct / 100) : null,
           target: q.side === "buy" && q.targetPct ? q.price * (1 + q.targetPct / 100) : null,
           note: $("t-note").value.trim() });
-      }, `${q.side === "buy" ? "Bought" : "Sold"} ${F.num(q.shares, 4)} ${F.esc(q.t)} at ${F.money(q.price)} (${q.date} close).`);
+      }, `${q.side === "buy" ? "Bought" : "Sold"} ${F.num(q.shares, 4)} ${F.esc(q.t)} at ${F.money(q.price)} (${F.date(q.date)} close).`);
       if (err) { $("t-preview").className = "preview error"; $("t-preview").textContent = err; }
     });
     app.querySelectorAll("[data-sell]").forEach((b) => b.addEventListener("click", () => {
@@ -687,8 +687,8 @@
           ${skipped.length ? `<span class="down">${skipped.length} row${skipped.length === 1 ? "" : "s"} skipped.</span>` : ""}
           ${target ? "" : `Starting cash: <b>${F.money(cash)}</b>${$("im-cashmode").value === "auto" ? " (just enough)" : ""}.`}</p>
         ${err ? `<p class="preview error">${F.esc(err)}${target ? ` "${F.esc(target.name)}" started with ${F.money(target.start_cash)}.` : " Choose \"Just enough for the buys\" or a larger amount."}</p>` : ""}
-        ${built.txns.length ? `<div class="table-wrap" style="max-height:340px"><table><thead><tr><th>Date</th><th>Ticker</th><th></th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th class="r">Stop</th><th class="r">Target</th></tr></thead>
-          <tbody>${built.txns.map((t) => `<tr><td class="num">${t.date}</td><td>${tickerCell(t.ticker, meta)}</td>
+        ${built.txns.length ? `<div class="table-wrap" style="max-height:340px"><table><thead><tr><th>Date</th><th>Ticker</th><th>Type</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th class="r">Stop</th><th class="r">Target</th></tr></thead>
+          <tbody>${built.txns.map((t) => `<tr><td class="num">${F.date(t.date)}</td><td>${tickerCell(t.ticker, meta)}</td>
             <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span></td>
             <td class="r num">${F.num(t.shares, 4)}</td><td class="r num">${F.money(t.price)}</td><td class="r num">${F.money(t.shares * t.price)}</td>
             <td class="r num">${t.stop ? F.money(t.stop) : "—"}</td><td class="r num">${t.target ? F.money(t.target) : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}

@@ -172,9 +172,15 @@
     const mid = hex(css("--div-mid") || "#efefef");
     const pole = hex(v >= 0 ? (css("--div-pos") || "#2370cd") : (css("--div-neg") || "#dc3c3d"));
     const t = Math.min(1, Math.abs(v || 0) / limit);
-    const rgb = mid.map((m, i) => Math.round(m + (pole[i] - m) * t));
-    const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-    return { bg: `rgb(${rgb.join(",")})`, dark: lum < 0.55 };
+    let rgb = mid.map((m, i) => Math.round(m + (pole[i] - m) * t));
+    // pick the label ink (white or near-black) with the better contrast; if even that is under 4.5:1, deepen the tile a little
+    const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    const L = (c) => 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    const onWhite = (c) => 1.05 / (L(c) + 0.05), onInk = (c) => (L(c) + 0.05) / 0.0597;   // #191919 has luminance ~0.0097
+    const dark = onWhite(rgb) > onInk(rgb);
+    for (let k = 0; dark && onWhite(rgb) < 4.5 && k < 20; k++) rgb = rgb.map((c) => Math.round(c * 0.96));
+    for (let k = 0; !dark && onInk(rgb) < 4.5 && k < 20; k++) rgb = rgb.map((c) => Math.round(c + (255 - c) * 0.06));
+    return { bg: `rgb(${rgb.join(",")})`, dark };
   }
 
   /** Several stocks on one radar. items: [{name, factors, color}]. Returns an SVG string. */

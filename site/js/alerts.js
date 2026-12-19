@@ -122,7 +122,7 @@
       <section class="hero">
         <h1>Signal alerts</h1>
         <p>What changed across the ${s.stocks.length} stocks: timing-signal changes, trend crosses, RSI extremes, big daily
-        moves, new highs, insider buying and analysts cutting or raising their earnings estimates. Rebuilt every trading day; latest close ${F.esc(s.as_of)}.
+        moves, new highs, insider buying and analysts cutting or raising their earnings estimates. Rebuilt every trading day; latest close ${F.date(s.as_of)}.
         Alerts flag things to look at, not things to trade on.</p>
       </section>
 
@@ -143,7 +143,7 @@
           .map(([k, l]) => `<a class="seg-a ${span === k ? "on" : ""}" href="${set("days", k)}">${l}</a>`).join("")}</div>
         <div class="type-chips" role="group" aria-label="Alert types">${Object.entries(TYPES).map(([k, l]) => {
           const next = new Set(types); next.has(k) ? next.delete(k) : next.add(k);
-          return `<a class="tchip ${types.has(k) ? "on" : ""}" aria-pressed="${types.has(k)}" href="${set("types", [...next].join(",") || k)}">${types.has(k) ? "✓ " : ""}${l}</a>`;
+          return `<a class="tchip ${types.has(k) ? "on" : ""}" href="${set("types", [...next].join(",") || k)}">${types.has(k) ? "✓ " : ""}${l}</a>`;
         }).join("")}</div>
       </div>
 
@@ -181,8 +181,11 @@
     try {
       const s = await SS.summary();
       const n = personal(s).items.length;
-      const el = document.getElementById("alert-badge");
-      if (el) { el.textContent = n; el.hidden = !n; el.title = `${n} alert${n === 1 ? "" : "s"} for your watchlist and paper portfolio`; }
+      for (const el of [document.getElementById("alert-badge"), document.getElementById("alert-badge-m")]) {
+        if (!el) continue;
+        el.textContent = n; el.hidden = !n; el.title = `${n} alert${n === 1 ? "" : "s"} for your watchlist and paper portfolio`;
+        el.setAttribute("aria-label", el.title);
+      }
     } catch { /* data not loaded; leave the badge hidden */ }
   }
 
