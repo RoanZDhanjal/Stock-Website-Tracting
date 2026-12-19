@@ -1,0 +1,94 @@
+/* Search box with suggestions as you type (ARIA combobox). Matches tickers, company names, sectors and
+   categories, and forgives small typos in names ("nvidea", "micorsoft"). Press / anywhere to jump to it. */
+(function () {
+  const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]+/g, " ").trim();
+
+  /** True if a and b differ by at most one edit (insert, delete, change or swap two neighbours). */
+  function nearly(a, b) {
+    if (a === b) return true;
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    if (a.slice(i + 1) === b.slice(i + 1)) return true;                                  // change
+    if (a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i)) return true;     // insert / delete
+    return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);  // swap
+  }
+
+  /** Score one stock against the query; 0 means no match. */
+  function score(r, q) {
+    const t = r.ticker.toLowerCase(), name = norm(r.company + " " + (r.name || "")), words = name.split(" ");
+    if (t === q) return 100;
+    if (t.startsWith(q)) return 80 - (t.length - q.length);
+    if (words.some((w) => w.startsWith(q))) return 60;
+    if (name.includes(q)) return 50;
+    if (norm(r.sector).includes(q) || norm(r.category).includes(q) || norm(r.market_sector).includes(q)) return 30;
+    if (q.length >= 4 && words.some((w) => w.length >= 4 && (nearly(w, q) || nearly(w.slice(0, q.length), q)))) return 20;
+    return 0;
+  }
+
+  /** Best matches for a query, best first. */
+  function rank(stocks, query, limit = 8) {
+    const q = norm(query);
+    if (!q) return [];
+    return stocks.map((r) => [score(r, q), r]).filter(([s]) => s > 0)
+      .sort((a, b) => b[0] - a[0] || (b[1].market_cap || 0) - (a[1].market_cap || 0))
+      .slice(0, limit).map(([, r]) => r);
+  }
+
+  function init(getStocks) {
+    const form = document.getElementById("search"), input = document.getElementById("search-input"), list = document.getElementById("search-list");
+    let items = [], active = -1;
+    const esc = window.F.esc;
+
+    const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant"); active = -1; };
+    const go = (hash) => { close(); input.value = ""; input.blur(); location.hash = hash; };
+    const mark = (i) => {
+      active = i;
+      list.querySelectorAll("[role=option]").forEach((o, j) => o.setAttribute("aria-selected", j === i));
+      if (i >= 0) { input.setAttribute("aria-activedescendant", "sr-" + i); list.children[i]?.scrollIntoView({ block: "nearest" }); }
+      else input.removeAttribute("aria-activedescendant");
+    };
+    async function update() {
+      const q = input.value.trim();
+      if (!q) return close();
+      items = rank(await getStocks(), q);
+      list.innerHTML = items.length
+        ? items.map((r, i) => `<li role="option" id="sr-${i}" aria-selected="false" data-t="${esc(r.ticker)}">
+            <b>${esc(r.ticker)}</b> <span class="sr-co">${esc(r.company)}</span><span class="sr-cat">${esc(r.category)}</span></li>`).join("")
+        : `<li class="sr-none">No stock on the list matches "${esc(q)}". Press Enter to search the screener.</li>`;
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      mark(items.length ? 0 : -1);
+    }
+
+    input.addEventListener("input", update);
+    input.addEventListener("focus", () => { if (input.value.trim()) update(); });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        if (list.hidden) { update(); return; }
+        e.preventDefault();
+        const n = items.length; if (!n) return;
+        mark(((active + (e.key === "ArrowDown" ? 1 : -1)) % n + n) % n);
+      } else if (e.key === "Escape") { if (!list.hidden) { e.preventDefault(); close(); } else input.blur(); }
+    });
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+      const hit = items[active] || items[0];
+      go(hit ? `#/stock/${encodeURIComponent(hit.ticker)}` : `#/screener?q=${encodeURIComponent(q)}`);
+    });
+    list.addEventListener("mousedown", (e) => e.preventDefault());   // keep focus in the box while clicking
+    list.addEventListener("click", (e) => { const o = e.target.closest("[data-t]"); if (o) go(`#/stock/${encodeURIComponent(o.dataset.t)}`); });
+    input.addEventListener("blur", () => setTimeout(close, 100));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(input|textarea|select)$/i.test(document.activeElement?.tagName || "") && !document.activeElement?.isContentEditable) {
+        e.preventDefault(); input.focus();
+      }
+    });
+  }
+
+  const API = { rank, nearly, init };
+  if (typeof window !== "undefined") window.Search = API;
+  if (typeof module !== "undefined") module.exports = API;
+})();

@@ -45,7 +45,10 @@
   // ---------- theme ----------
   const themeBtn = document.getElementById("theme-toggle");
   const savedTheme = localStorage.getItem("stockscope.theme");
-  if (savedTheme) document.documentElement.dataset.theme = savedTheme;
+  const barColor = (t) => document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    if (t) m.content = t === "dark" ? "#191919" : "#ffffff";
+  });
+  if (savedTheme) { document.documentElement.dataset.theme = savedTheme; barColor(savedTheme); }
   themeBtn.addEventListener("click", () => {
     const dark = document.documentElement.dataset.theme
       ? document.documentElement.dataset.theme === "dark"
@@ -53,26 +56,33 @@
     const next = dark ? "light" : "dark";
     document.documentElement.dataset.theme = next;
     localStorage.setItem("stockscope.theme", next);
+    barColor(next);
     route(); // redraw charts with the new colors
   });
 
   // ---------- search ----------
+  window.Search.init(() => summary().then((s) => s.stocks));
   summary().then((s) => {
-    document.getElementById("search-list").innerHTML = s.stocks
-      .map((r) => `<option value="${F.esc(r.ticker)}">${F.esc(r.company)}</option>`).join("");
     document.getElementById("footer-meta").textContent =
-      `Data as of ${s.as_of} market close (built ${s.generated}). Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
+      `Prices from the market close on ${F.date(s.as_of)}, updated every weekday evening. Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
   }).catch(() => {});
-  document.getElementById("search").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const q = document.getElementById("search-input").value.trim().toLowerCase();
-    if (!q) return;
-    const s = await summary();
-    const hit = s.stocks.find((r) => r.ticker.toLowerCase() === q)
-      || s.stocks.find((r) => r.company.toLowerCase().includes(q) || (r.name || "").toLowerCase().includes(q));
-    location.hash = hit ? `#/stock/${hit.ticker}` : `#/screener?q=${encodeURIComponent(q)}`;
-    document.getElementById("search-input").value = "";
+
+  // ---------- phone menu: the "More" button in the bottom tab bar ----------
+  const moreBtn = document.getElementById("more-btn"), moreMenu = document.getElementById("more-menu");
+  const MORE_PAGES = new Set(["compare", "investors", "learn", "method", "about"]);
+  const closeMore = (focusBtn) => {
+    if (moreMenu.hidden) return;
+    moreMenu.hidden = true; moreBtn.setAttribute("aria-expanded", "false");
+    if (focusBtn) moreBtn.focus();
+  };
+  moreBtn.addEventListener("click", () => {
+    if (!moreMenu.hidden) return closeMore(false);
+    moreMenu.hidden = false; moreBtn.setAttribute("aria-expanded", "true");
+    moreMenu.querySelector("a").focus();
   });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".tabbar")) closeMore(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMore(true); });
+  moreMenu.addEventListener("click", (e) => { if (e.target.closest("a")) closeMore(false); });
 
   // ---------- shared bits ----------
   const link = (t) => `<a class="tkr" href="#/stock/${encodeURIComponent(t)}">${F.esc(t)}</a>`;
@@ -91,7 +101,11 @@
   }
 
   function setNav(name) {
-    document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("active", a.dataset.nav === name));
+    document.querySelectorAll("[data-nav]").forEach((a) => {
+      a.classList.toggle("active", a.dataset.nav === name);
+      a.dataset.nav === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+    });
+    moreBtn.classList.toggle("active", MORE_PAGES.has(name));
     const nav = document.querySelector(".nav"), on = nav.querySelector("a.active");
     if (on && nav.scrollWidth > nav.clientWidth) {   // mobile: scroll the nav row so the current page is in view
       const a = on.getBoundingClientRect(), n = nav.getBoundingClientRect();
@@ -118,6 +132,29 @@
     const recentSig = latestSig.length ? latestSig
       : (s.alerts || []).filter((a) => a.type === "signal" && alertDays.slice(0, 5).includes(a.date));
 
+    const START_KEY = "stockscope.start.hidden";
+    const showStart = !localStorage.getItem(START_KEY);
+    const first = top.find((r) => r.size === "Mega" || r.size === "Large") || top[0];   // a familiar name for a first look
+    const startHtml = `
+      <section class="start card" aria-labelledby="start-h">
+        <div class="start-intro">
+          <h2 id="start-h">New to investing? Start here</h2>
+          <p>Three steps, about five minutes. Nothing on this site uses real money.</p>
+          <button type="button" class="linkish small" id="start-hide">Hide this guide</button>
+        </div>
+        <ol class="start-steps">
+          <li><b>Pick how much risk you can take</b>
+            <span>See only the stocks whose past ups and downs fit.</span>
+            <span class="start-risk" role="group" aria-label="Risk you can take">
+              <a class="btn small" href="#/screener?risk=Low">Low</a><a class="btn small" href="#/screener?risk=Low%2BMedium">Medium</a><a class="btn small" href="#/screener">High</a></span></li>
+          <li><b>Open a stock and read three things</b>
+            <span>Its risk score, its grades and why it's on the list. Tap any dotted word for a plain-English meaning.</span>
+            ${first ? `<a href="#/stock/${encodeURIComponent(first.ticker)}">Try ${F.esc(first.company)}</a>` : ""}</li>
+          <li><b>Practise with pretend money</b>
+            <span>Make paper trades and see how they do against the S&amp;P 500.</span>
+            <a href="#/portfolio">Open the paper portfolio</a></li>
+        </ol>
+      </section>`;
     const li = (r, right) => `<li><span>${starBtn(r.ticker)} ${link(r.ticker)} <span class="co small">${F.esc(r.company)}</span></span><span>${right}</span></li>`;
 
     app.innerHTML = `
@@ -125,8 +162,10 @@
         <h1>Growth-stock research you can check</h1>
         <p>${stocks.length} researched growth stocks, each with a 1-10 risk score, A-F factor grades,
         backtested buy/sell signals and what famous investors own. Every formula is on the
-        <a href="#/method">Method</a> page. Prices as of the ${F.esc(s.as_of)} close.</p>
+        <a href="#/method">Method</a> page. Prices from the market close on ${F.date(s.as_of)}.
+        ${showStart ? "" : '<button type="button" class="linkish" id="start-show">New here? Show the starter guide</button>'}</p>
       </section>
+      ${showStart ? startHtml : ""}
 
       <div class="grid cols-4">
         ${s.benchmarks.map((b) => `
@@ -143,7 +182,7 @@
       ${mine.length ? `
       <h2 class="section-title">My watchlist <a class="small" href="#/screener?watch=1">Open in screener →</a></h2>
       <div class="card table-wrap"><table>
-        <thead><tr><th></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant</th><th>Risk</th><th>Signal</th><th class="r">3M</th></tr></thead>
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant</th><th>Risk</th><th>Signal</th><th class="r">3M</th></tr></thead>
         <tbody>${mine.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
           <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
           <td>${F.risk(r.risk_level, r.risk_score)}</td><td>${F.signal(r.signal, true)}</td><td class="r">${Charts.sparkline(r.spark, 90, 26)}</td></tr>`).join("")}</tbody>
@@ -162,7 +201,7 @@
           <h2>Top rated <a class="small" href="#/screener">See all →</a></h2>
           <p class="card-sub">Highest overall quant score: value, growth, profitability, momentum, estimate revisions and safety, graded against the rest of the list.</p>
           <div class="table-wrap"><table>
-            <thead><tr><th></th><th>Stock</th><th class="r">Quant</th>${Object.values(FACTOR_NAMES).map((l) => `<th title="${l}">${l[0]}</th>`).join("")}<th>Signal</th></tr></thead>
+            <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Quant ${F.tip("quant")}</th>${Object.values(FACTOR_NAMES).map((l) => `<th title="${l}">${l[0]}</th>`).join("")}<th>Signal</th></tr></thead>
             <tbody>${top.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
               <td class="r">${quantCell(r.quant)}</td>${Object.keys(FACTOR_NAMES).map((k) => `<td>${F.grade(r.grades[k])}</td>`).join("")}
               <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
@@ -197,6 +236,8 @@
           <ul class="mini-list">${owned.map((r) => li(r, `<span class="small">${r.funds.length} fund${r.funds.length > 1 ? "s" : ""}</span>`)).join("")}</ul></div>
       </div>`;
 
+    document.getElementById("start-hide")?.addEventListener("click", () => { localStorage.setItem(START_KEY, "1"); home(); });
+    document.getElementById("start-show")?.addEventListener("click", () => { localStorage.removeItem(START_KEY); home(); });
     const drawHeat = (key) => {
       const groups = s.categories.map((c) => [c, stocks.filter((r) => r.category === c)]);
       const lim = key === "change_1d" ? 0.04 : key === "change_5d" ? 0.08 : key === "change_1m" ? 0.15 : 0.5;
@@ -224,18 +265,18 @@
   // ---------- screener ----------
   const cmpSel = new Set();
   const SCREEN_COLS = [
-    { key: null, label: "", cell: (r) => `<input type="checkbox" class="cmp-pick" data-cmp="${F.esc(r.ticker)}" ${cmpSel.has(r.ticker) ? "checked" : ""} aria-label="Select ${F.esc(r.ticker)} to compare" title="Select to compare">` },
-    { key: null, label: "", cell: (r) => starBtn(r.ticker) },
+    { key: null, label: '<span class="sr-only">Compare</span>', cell: (r) => `<input type="checkbox" class="cmp-pick" data-cmp="${F.esc(r.ticker)}" ${cmpSel.has(r.ticker) ? "checked" : ""} aria-label="Select ${F.esc(r.ticker)} to compare" title="Select to compare">` },
+    { key: null, label: '<span class="sr-only">Watchlist</span>', cell: (r) => starBtn(r.ticker) },
     { key: "ticker", label: "Stock", cell: (r) => `${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>` },
     { key: "category", label: "Category", cell: (r) => `<span class="small muted">${F.esc(r.category)}</span>` },
     { key: "price", label: "Price", cls: "r", cell: (r) => `<span class="num">${F.money(r.price)}</span>` },
     { key: "change_1d", label: "1D", cls: "r", cell: (r) => F.delta(r.change_1d) },
     { key: "change_1m", label: "1M", cls: "r", cell: (r) => F.delta(r.change_1m) },
     { key: "change_ytd", label: "YTD", cls: "r", cell: (r) => F.delta(r.change_ytd) },
-    { key: "quant", label: "Quant", cls: "r", cell: (r) => quantCell(r.quant) },
+    { key: "quant", label: "Quant", tip: "quant", cls: "r", cell: (r) => quantCell(r.quant) },
     ...Object.entries(FACTOR_NAMES).map(([k, l]) => ({ key: "g_" + k, label: l[0], title: l, cell: (r) => F.grade(r.grades[k]) })),
-    { key: "risk_score", label: "Risk", cell: (r) => F.risk(r.risk_level, r.risk_score) },
-    { key: "signal", label: "Signal", cell: (r) => F.signal(r.signal, true) },
+    { key: "risk_score", label: "Risk", tip: "risk", cell: (r) => F.risk(r.risk_level, r.risk_score) },
+    { key: "signal", label: "Signal", tip: "signal", cell: (r) => F.signal(r.signal, true) },
     { key: "forward_pe", label: "Fwd P/E", cls: "r", cell: (r) => `<span class="num">${F.ratio(r.forward_pe)}</span>` },
     { key: "revenue_growth", label: "Rev. growth", cls: "r", cell: (r) => F.delta(r.revenue_growth, 0) },
     { key: "projected_growth", label: "Proj. growth", cls: "r", cell: (r) => (F.ok(r.projected_growth) ? `<span class="num">${F.pct(r.projected_growth, 0)}</span>` : '<span class="muted">—</span>') },
@@ -248,7 +289,7 @@
     setNav("screener");
     const s = await summary();
     const state = {
-      q: params.get("q") || "", cat: params.get("cat") || "", msec: params.get("sector") || "", size: "", risk: "", signal: "", trend: "",
+      q: params.get("q") || "", cat: params.get("cat") || "", msec: params.get("sector") || "", size: "", risk: params.get("risk") || "", signal: "", trend: "",
       minQuant: "", watch: params.get("watch") === "1", sort: "quant", dir: -1,
     };
     const opts = (vals) => vals.map((v) => `<option value="${F.esc(v)}">${F.esc(v)}</option>`).join("");
@@ -258,25 +299,35 @@
       <p class="muted">Filter and sort the full research list. Click a column to sort; ★ adds a stock to your watchlist (saved in this browser).</p>
       <div class="card">
         <div class="filters">
+          <label class="sr-only" for="f-q">Filter by ticker or company</label>
           <input type="search" id="f-q" placeholder="Ticker or company" value="${F.esc(state.q)}">
+          <label class="sr-only" for="f-cat">Category</label>
           <select id="f-cat"><option value="">All categories</option>${opts(s.categories)}</select>
+          <label class="sr-only" for="f-msec">Market sector</label>
           <select id="f-msec" title="Standard market sector (as Yahoo Finance and the S&amp;P 500 classify it)"><option value="">All market sectors</option>${opts([...new Set(s.stocks.map((r) => r.market_sector).filter(Boolean))].sort())}</select>
+          <label class="sr-only" for="f-size">Company size</label>
           <select id="f-size"><option value="">Any size</option>${opts(["Mega", "Large", "Mid", "Small"])}</select>
-          <select id="f-risk"><option value="">Any risk</option>${opts(["Low", "Medium", "High"])}</select>
+          <label class="sr-only" for="f-risk">Risk level</label>
+          <select id="f-risk"><option value="">Any risk</option><option value="Low">Low risk</option><option value="Low+Medium">Low or medium risk</option><option value="Medium">Medium risk</option><option value="High">High risk</option></select>
+          <label class="sr-only" for="f-signal">Timing signal</label>
           <select id="f-signal"><option value="">Any signal</option>${opts(signals)}</select>
+          <label class="sr-only" for="f-trend">Trend</label>
           <select id="f-trend"><option value="">Any trend</option>${opts(["UP", "MIXED", "DOWN"])}</select>
+          <label class="sr-only" for="f-quant">Minimum quant score</label>
           <select id="f-quant"><option value="">Any quant score</option><option value="4">4.0+</option><option value="3.5">3.5+</option><option value="3">3.0+</option></select>
           <label><input type="checkbox" id="f-watch" ${state.watch ? "checked" : ""}> My watchlist only</label>
-          <button class="seg" id="f-reset" style="padding:6px 12px;cursor:pointer;background:var(--surface);color:var(--text-2)">Reset</button>
-          <span class="muted small" id="f-count" style="margin-left:auto"></span>
+          <button type="button" class="btn small" id="f-reset">Reset</button>
+          <span class="muted small" id="f-count" style="margin-left:auto" role="status"></span>
         </div>
         <div class="table-wrap" style="max-height:70vh"><table id="screen">
-          <thead><tr>${SCREEN_COLS.map((c) => `<th class="${c.cls || ""} ${c.key ? "sortable" : ""}" data-key="${c.key || ""}" ${c.title ? `title="${c.title}"` : ""}>${c.label}</th>`).join("")}</tr></thead>
+          <thead><tr>${SCREEN_COLS.map((c) => `<th class="${c.cls || ""} ${c.key ? "sortable" : ""}" data-key="${c.key || ""}" ${c.title ? `title="${c.title}"` : ""}>${c.key
+            ? `<button type="button" class="sort"${c.title ? ` aria-label="${c.title}"` : ""}>${c.label}</button>` : c.label}${c.tip ? F.tip(c.tip) : ""}</th>`).join("")}</tr></thead>
           <tbody></tbody></table></div>
       </div>
       <div class="compare-bar"><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
-      <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
+      <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Tap a column name to sort, or ? for what it means. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
     document.getElementById("f-cat").value = state.cat;
+    document.getElementById("f-risk").value = state.risk;
     document.getElementById("f-msec").value = state.msec;
 
     const val = (r, key) => {
@@ -289,7 +340,7 @@
       let rows = s.stocks.filter((r) =>
         (!q || r.ticker.toLowerCase().includes(q) || r.company.toLowerCase().includes(q) || (r.sector || "").toLowerCase().includes(q)) &&
         (!state.cat || r.category === state.cat) && (!state.msec || r.market_sector === state.msec) && (!state.size || r.size === state.size) &&
-        (!state.risk || r.risk_level === state.risk) && (!state.signal || r.signal === state.signal) &&
+        (!state.risk || state.risk.split("+").includes(r.risk_level)) && (!state.signal || r.signal === state.signal) &&
         (!state.trend || r.trend === state.trend) && (!state.minQuant || (r.quant || 0) >= +state.minQuant) &&
         (!state.watch || wl.has(r.ticker)));
       rows.sort((a, b) => {
@@ -305,6 +356,7 @@
       document.querySelectorAll("#screen th").forEach((th) => {
         th.classList.toggle("sorted", th.dataset.key === state.sort);
         th.classList.toggle("asc", th.dataset.key === state.sort && state.dir === 1);
+        if (th.dataset.key) th.dataset.key === state.sort ? th.setAttribute("aria-sort", state.dir === 1 ? "ascending" : "descending") : th.removeAttribute("aria-sort");
       });
     };
     const bind = (id, key, ev = "change", get = (e) => e.target.value) =>
@@ -371,12 +423,12 @@
 
     const factorBars = Object.entries(FACTOR_NAMES).map(([k, l]) => {
       const x = g.factors[k] || {};
-      return `<div class="factor-row"><span>${l}</span><div class="bar-track"><div class="bar-fill" style="width:${x.score ?? 0}%;background:var(--series-1)"></div></div>${F.grade(x.grade)}</div>`;
+      return `<div class="factor-row"><span>${F.term(k, l)}</span><div class="bar-track"><div class="bar-fill" style="width:${x.score ?? 0}%;background:var(--series-1)"></div></div>${F.grade(x.grade)}</div>`;
     }).join("");
 
-    const RISK_LABELS = { volatility: ["Volatility", (v) => F.pct(v, 0, false) + "/yr"], max_drawdown: ["Worst drop (5y)", (v) => F.pct(v, 0)],
-      beta: ["Beta vs S&P 500", (v) => F.num(v, 2)], sharpe: ["Sharpe ratio", (v) => F.num(v, 2)], debt_to_equity: ["Debt / equity", (v) => F.num(v, 2)],
-      pe_ratio: ["P/E", (v) => F.num(v, 1)], profit_margin: ["Profit margin", (v) => F.pct(v, 0)], revenue_growth: ["Revenue growth", (v) => F.pct(v, 0)] };
+    const RISK_LABELS = { volatility: [F.term("volatility", "Volatility"), (v) => F.pct(v, 0, false) + "/yr"], max_drawdown: [F.term("drawdown", "Worst drop (5y)"), (v) => F.pct(v, 0)],
+      beta: [F.term("beta", "Beta vs S&amp;P 500"), (v) => F.num(v, 2)], sharpe: [F.term("sharpe", "Sharpe ratio"), (v) => F.num(v, 2)], debt_to_equity: [F.term("debt", "Debt / equity"), (v) => F.num(v, 2)],
+      pe_ratio: [F.term("pe", "P/E"), (v) => F.num(v, 1)], profit_margin: [F.term("margin", "Profit margin"), (v) => F.pct(v, 0)], revenue_growth: ["Revenue growth", (v) => F.pct(v, 0)] };
     const riskRows = Object.entries(RISK_LABELS).map(([k, [l, fmt]]) => {
       const p = rk.points[k], v = rk.values[k];
       if (!F.ok(p)) return "";
@@ -420,29 +472,29 @@
     const ins = d.insiders;
     const insiderHtml = `<p>${ins.buys} open-market buy${ins.buys === 1 ? "" : "s"} (${F.compact(ins.buy_value)}) and ${ins.sells} sale${ins.sells === 1 ? "" : "s"} (${F.compact(ins.sell_value)}) in the last 6 months.</p>
       <p class="muted small">${ins.buys && ins.buy_value > 1e6 ? "Insiders spending their own money is one of the more meaningful signals." : ins.sells && !ins.buys ? "Only selling. Common for executives paid in stock, so on its own it's a weak signal." : ""}</p>
-      ${ins.recent.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Insider</th><th></th><th class="r">Value</th></tr></thead><tbody>
-        ${ins.recent.map((t) => `<tr><td class="num">${t.date}</td><td>${F.esc(t.insider)}<div class="muted small">${F.esc(t.position)}</div></td>
+      ${ins.recent.length ? `<div class="table-wrap"><table><thead><tr><th>Date</th><th>Insider</th><th>Type</th><th class="r">Value</th></tr></thead><tbody>
+        ${ins.recent.map((t) => `<tr><td class="num">${F.date(t.date)}</td><td>${F.esc(t.insider)}<div class="muted small">${F.esc(t.position)}</div></td>
           <td><span class="${t.kind === "Buy" ? "up" : "down"}">${t.kind === "Buy" ? "▲ Buy" : "▼ Sell"}</span></td><td class="r num">${F.compact(t.value)}</td></tr>`).join("")}
       </tbody></table></div>` : ""}`;
 
     const fundsHtml = d.famous_funds.length ? `<ul class="mini-list">${d.famous_funds.map((h) => `<li><span><b>${F.esc(h.name)}</b> <span class="muted small">${F.esc(h.who)}</span>
         ${h.change ? `<span class="pill">${F.esc(h.change)} last qtr</span>` : ""}</span>
         <span class="num small">${F.compact(h.value)} · ${F.pct(h.weight, 1, false)} of fund</span></li>`).join("")}</ul>
-        <p class="muted small" style="margin-top:8px">From each fund's latest 13F (quarter ending ${F.esc(d.famous_funds[0].period)}). Filed up to 45 days after the quarter, so it's what they held, not what they're doing today.</p>`
+        <p class="muted small" style="margin-top:8px">From each fund's latest 13F (quarter ending ${F.date(d.famous_funds[0].period)}). Filed up to 45 days after the quarter, so it's what they held, not what they're doing today.</p>`
       : '<p class="muted">None of the 13 tracked funds reported a position in their latest 13F.</p>';
 
     const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
     const estimatesHtml = F.ok(f.eps_estimate) ? `
       <h3 style="margin-top:16px">Are estimates rising?</h3>
-      ${kv([[`EPS estimate, ${F.esc(f.eps_period)}`, f.eps_estimate < 0 ? `-${F.money(-f.eps_estimate)} <span class="muted small">(a loss)</span>` : F.money(f.eps_estimate)], ["Change, last 30 days", F.delta(f.eps_rev_30d, 1)],
+      ${kv([[F.term("eps", `EPS estimate, ${F.esc(f.eps_period)}`), f.eps_estimate < 0 ? `-${F.money(-f.eps_estimate)} <span class="muted small">(a loss)</span>` : F.money(f.eps_estimate)], ["Change, last 30 days", F.delta(f.eps_rev_30d, 1)],
         ["Change, last 90 days", F.delta(f.eps_rev_90d, 1)],
         ["Analysts, last 30 days", F.ok(f.eps_up_30d) ? `<span class="up">${f.eps_up_30d} raised</span> · <span class="down">${f.eps_down_30d} cut</span>` : "—"]])}
       <p class="muted small">${f.eps_rev_90d > 0.02 ? "Analysts have been raising their profit forecasts." : f.eps_rev_90d < -0.02 ? "Analysts have been cutting their profit forecasts." : "Profit forecasts have barely moved."}
         Big funds watch this closely: stocks tend to follow the direction of estimate changes.</p>` : "";
     const shortHtml = F.ok(f.short_pct_float) ? `
-      <h3 style="margin-top:16px">Short interest</h3>
-      ${kv([["Share of float sold short", F.pct(f.short_pct_float, 1, false)], ["Days to cover", F.num(f.short_ratio, 1)],
-        ["Change vs prior month", F.pct(f.short_change, 0)], ["As of", F.esc(f.short_date || "—")]])}
+      <h3 style="margin-top:16px">Short interest ${F.tip("short")}</h3>
+      ${kv([["Share of float sold short", F.pct(f.short_pct_float, 1, false)], [F.term("cover", "Days to cover"), F.num(f.short_ratio, 1)],
+        ["Change vs prior month", F.pct(f.short_change, 0)], ["As of", F.date(f.short_date)]])}
       <p class="muted small">${f.short_pct_float >= 0.15 ? "Heavily shorted: many investors are betting it falls. That adds risk, and good news can force a sharp \"short squeeze\" rally." : f.short_pct_float >= 0.05 ? "Moderately shorted." : "Few investors are betting against it."}
         Exchange data, published twice a month.</p>` : "";
 
@@ -455,10 +507,10 @@
             <a class="btn" href="#/portfolio?buy=${encodeURIComponent(d.ticker)}">+ Paper trade</a>
             <a class="btn" href="#/compare?t=${encodeURIComponent(d.ticker)}">Compare</a></h1>
           <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} today
-            <span class="muted small">· close of ${F.esc(q.date)}${d.next_earnings ? ` · next earnings ${F.esc(d.next_earnings)}` : ""}</span></div>
+            <span class="muted small">at the ${F.date(q.date)} close${d.next_earnings ? `. Next earnings report ${F.date(d.next_earnings)}` : ""}</span></div>
         </div>
         <div class="returns">
-          ${[["1 month", q.change_1m], ["YTD", q.change_ytd], ["1 year", q.change_1y], ["5 years", q.change_5y]].map(([l, v]) =>
+          ${[["1 month", q.change_1m], [F.term("ytd", "YTD"), q.change_ytd], ["1 year", q.change_1y], ["5 years", q.change_5y]].map(([l, v]) =>
             `<div class="tile"><span class="label">${l}</span><span class="delta">${F.delta(v, 0)}</span></div>`).join("")}
         </div>
       </div>
@@ -476,7 +528,7 @@
           <div id="price-chart"></div>
         </div>
         <div class="card">
-          <h2>Quant rating</h2>
+          <h2>Quant rating ${F.tip("quant")}</h2>
           ${quantBlock(g)}
           <div style="display:flex;justify-content:center;margin:8px 0">${Charts.radar(g.factors, 250)}</div>
           ${factorBars}
@@ -489,18 +541,18 @@
 
       <div class="grid cols-3" style="margin-top:16px">
         <div class="card">
-          <h2>Timing signal</h2>
+          <h2>Timing signal ${F.tip("signal")}</h2>
           ${sig ? `<div class="signal-box"><div class="action">${F.signal(sig.action)}</div><div class="muted small" style="margin-top:4px">${F.esc(sig.reason)}</div></div>
-            ${kv([["Trend", F.trend(sig.trend)], ["RSI (14-day)", `${F.num(sig.rsi, 0)} <span class="muted small">${sig.rsi >= 70 ? "overbought" : sig.rsi <= 30 ? "oversold" : "neutral"}</span>`],
-              ["50-day avg", F.money(sig.sma50)], ["200-day avg", F.money(sig.sma200)], ["From 52-wk high", F.pct(-sig.pct_below_high, 0)],
-              ["Stop-loss idea", `${F.money(sig.stop_loss)} <span class="muted small">(-${F.pct(sig.stop_pct, 0, false)})</span>`]])}
+            ${kv([[F.term("trend", "Trend"), F.trend(sig.trend)], [F.term("rsi", "RSI (14-day)"), `${F.num(sig.rsi, 0)} <span class="muted small">${sig.rsi >= 70 ? "overbought" : sig.rsi <= 30 ? "oversold" : "neutral"}</span>`],
+              [F.term("sma", "50-day avg"), F.money(sig.sma50)], [F.term("sma", "200-day avg"), F.money(sig.sma200)], ["From 52-wk high", F.pct(-sig.pct_below_high, 0)],
+              [F.term("stop", "Stop-loss idea"), `${F.money(sig.stop_loss)} <span class="muted small">(-${F.pct(sig.stop_pct, 0, false)})</span>`]])}
             ${sig.add_below ? `<p class="small" style="margin-top:10px">Better entry: pullbacks toward the 50-day average (~${F.money(sig.add_below)}).</p>` : ""}
             <p class="muted small" style="margin-top:10px">Stop sized to this stock's volatility (about 2 monthly standard deviations).</p>
             ${signalStrip(d)}`
             : '<p class="muted">Needs at least 10 months of price history.</p>'}
         </div>
         <div class="card">
-          <h2>Risk score</h2>
+          <h2>Risk score ${F.tip("risk")}</h2>
           <p>${F.risk(rk.level, rk.score)} <span class="muted small">out of 10</span></p>
           <p class="small">Fits a risk tolerance of:
             ${["low", "medium", "high"].map((t) => `<span class="pill">${rk.fits[t] ? "✓" : "✗"} ${t}</span>`).join(" ")}</p>
@@ -508,7 +560,7 @@
           ${rk.flags.length ? `<ul class="small" style="padding-left:18px;margin:10px 0 0">${rk.flags.map((x) => `<li>${F.esc(x)}</li>`).join("")}</ul>` : ""}
         </div>
         <div class="card">
-          <h2>Would timing have helped?</h2>
+          <h2>Would timing have helped? ${F.tip("backtest")}</h2>
           <p class="card-sub">Backtest over ~${d.backtest_years ?? "?"} years: hold the stock only when each rule says so (cash earns 0%).</p>
           ${d.backtest ? `<div class="table-wrap"><table class="bt"><thead><tr><th>Strategy</th><th class="r">Per year</th><th class="r">Worst drop</th><th class="r">Trades</th></tr></thead>
             <tbody>${btRows}</tbody></table></div><p class="small" style="margin-top:8px">${btNote}</p>` : '<p class="muted">Not enough history.</p>'}
@@ -525,18 +577,18 @@
             <dt>Source</dt><dd>${F.esc(sh.source)} (${F.esc(sh.source_date)})</dd>
           </dl>
           <h3 style="margin-top:16px">Key numbers</h3>
-          ${kv([["Market cap", F.compact(f.market_cap)], ["P/E (trailing)", F.ratio(f.trailing_pe)], ["P/E (forward)", F.ratio(f.forward_pe)], ["PEG", F.num(f.peg, 2)],
-            ["Price / sales", F.ratio(f.price_to_sales)], ["EV / EBITDA", F.ratio(f.ev_to_ebitda)], ["Revenue growth", F.delta(f.revenue_growth, 0)], ["Earnings growth", F.delta(f.earnings_growth, 0)],
-            ["Gross margin", F.pct(f.gross_margin, 0, false)], ["Operating margin", F.pct(f.operating_margin, 0)], ["Profit margin", F.pct(f.profit_margin, 0)], ["Return on equity", F.pct(f.roe, 0)],
-            ["Free cash flow", F.compact(f.fcf)], ["Debt / equity", F.num(f.debt_to_equity, 2)], ["Current ratio", F.num(f.current_ratio, 2)], ["Dividend yield", F.pct(f.dividend_yield, 2, false)],
-            ["52-wk range", `${F.money(f.fifty_two_week_low)} – ${F.money(f.fifty_two_week_high)}`], ["Beta", F.num(rk.values.beta, 2)]])}
+          ${kv([[F.term("cap", "Market cap"), F.compact(f.market_cap)], [F.term("pe", "P/E (trailing)"), F.ratio(f.trailing_pe)], [F.term("pe", "P/E (forward)"), F.ratio(f.forward_pe)], [F.term("peg", "PEG"), F.num(f.peg, 2)],
+            [F.term("ps", "Price / sales"), F.ratio(f.price_to_sales)], [F.term("ev", "EV / EBITDA"), F.ratio(f.ev_to_ebitda)], ["Revenue growth", F.delta(f.revenue_growth, 0)], ["Earnings growth", F.delta(f.earnings_growth, 0)],
+            [F.term("margin", "Gross margin"), F.pct(f.gross_margin, 0, false)], [F.term("margin", "Operating margin"), F.pct(f.operating_margin, 0)], [F.term("margin", "Profit margin"), F.pct(f.profit_margin, 0)], [F.term("roe", "Return on equity"), F.pct(f.roe, 0)],
+            [F.term("fcf", "Free cash flow"), F.compact(f.fcf)], [F.term("debt", "Debt / equity"), F.num(f.debt_to_equity, 2)], [F.term("current", "Current ratio"), F.num(f.current_ratio, 2)], ["Dividend yield", F.pct(f.dividend_yield, 2, false)],
+            ["52-wk range", `${F.money(f.fifty_two_week_low)} – ${F.money(f.fifty_two_week_high)}`], [F.term("beta", "Beta"), F.num(rk.values.beta, 2)]])}
         </div>
-        <div class="card"><h2>Analyst price targets</h2>${analystBar}${estimatesHtml}${shortHtml}</div>
+        <div class="card"><h2>Analyst price targets ${F.tip("target")}</h2>${analystBar}${estimatesHtml}${shortHtml}</div>
       </div>
 
       <div class="grid cols-3" style="margin-top:16px">
-        <div class="card"><h2>Insider trades</h2>${insiderHtml}</div>
-        <div class="card"><h2>Famous funds holding it</h2>${fundsHtml}</div>
+        <div class="card"><h2>Insider trades ${F.tip("insider")}</h2>${insiderHtml}</div>
+        <div class="card"><h2>Famous funds holding it ${F.tip("f13")}</h2>${fundsHtml}</div>
         <div class="card">
           <h2>Before you buy: checklist</h2>
           <p class="card-sub">From the beginner's investing guide. Ticks are saved in this browser.</p>
@@ -549,7 +601,7 @@
         ${d.profile.website ? ` · <a href="${F.esc(d.profile.website)}" target="_blank" rel="noopener">${F.esc(d.profile.website.replace(/^https?:\/\//, ""))}</a>` : ""}</p>
         <p>${F.esc(d.profile.summary)}${d.profile.summary.length >= 1200 ? "…" : ""}</p>
         <p class="small"><a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(d.ticker)}&type=10-K" target="_blank" rel="noopener">Read the latest 10-K risk factors on SEC EDGAR →</a></p></div>` : ""}
-      <p class="muted small" style="margin-top:12px">Data updated ${F.esc(d.updated)}.</p>`;
+      <p class="muted small" style="margin-top:12px">Data updated ${F.date(d.updated)}.</p>`;
 
     // price chart with range buttons
     const dates = d.history.dates, close = d.history.close;
@@ -615,18 +667,18 @@
           <div class="table-wrap"><table><thead><tr><th>Fund</th><th>Manager</th><th class="r">Portfolio</th><th class="r">Positions</th><th>Latest quarter</th></tr></thead>
             <tbody>${funds.map((x) => `<tr><td><a href="#fund-${x.key}">${F.esc(x.name)}</a></td><td class="muted">${F.esc(x.who)}</td>
               <td class="r num">${F.compact(x.total_value)}</td><td class="r num">${x.positions.toLocaleString()}</td>
-              <td class="num">${F.esc(x.period)} ${x.stale ? '<span class="pill" title="No new 13F in over 200 days">stale</span>' : ""}</td></tr>`).join("")}</tbody></table></div>
+              <td class="num">${F.date(x.period)} ${x.stale ? '<span class="pill" title="No new 13F in over 200 days">stale</span>' : ""}</td></tr>`).join("")}</tbody></table></div>
         </div>
       </div>
       <div class="grid cols-2" style="margin-top:16px">
         ${funds.map((x) => `<div class="card fund-card" id="fund-${x.key}">
           <h2>${F.esc(x.name)} <span class="muted small">${F.esc(x.who)}</span></h2>
-          <p class="card-sub">Quarter ending ${F.esc(x.period)} · ${F.compact(x.total_value)} in ${x.positions.toLocaleString()} stocks
+          <p class="card-sub">Quarter ending ${F.date(x.period)} · ${F.compact(x.total_value)} in ${x.positions.toLocaleString()} stocks
             ${x.stale ? " · <b>this is their latest 13F and it's old; the fund may have stopped filing</b>" : ""}</p>
           <div class="grid cols-2" style="gap:12px">
             <div><h3>Top positions</h3><table><tbody>${x.top.slice(0, 10).map((h) => `<tr>
               <td style="white-space:normal">${tk(h)} <span class="small">${F.esc(h.name)}</span></td><td class="r num small">${F.pct(h.weight, 1, false)}</td></tr>`).join("")}</tbody></table></div>
-            <div><h3>Changes since ${F.esc(x.previous_period || "—")}</h3>
+            <div><h3>Changes since ${F.date(x.previous_period)}</h3>
               ${x.changes.length ? `<table><tbody>${x.changes.slice(0, 10).map((c) => `<tr><td style="white-space:normal">${tk(c)} <span class="small">${F.esc(c.name)}</span></td>
                 <td class="small"><span class="${KIND[c.kind][0]}">${KIND[c.kind][1]}</span>${F.ok(c.pct_change) ? ` <span class="num">${F.pct(c.pct_change, 0)}</span>` : ""}</td></tr>`).join("")}</tbody></table>
                 ${x.changes_total > 10 ? `<p class="muted small">…and ${x.changes_total - 10} more</p>` : ""}` : '<p class="muted small">No position changed by 10% or more.</p>'}</div>
@@ -635,16 +687,30 @@
   }
 
   // ---------- static pages ----------
-  function learn() { setNav("learn"); app.innerHTML = window.LEARN_HTML; }
+  function learn(params) {
+    setNav("learn"); app.innerHTML = window.LEARN_HTML;
+    const el = params && params.get("g") && document.getElementById("g-" + params.get("g"));
+    if (el) setTimeout(() => { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); }, 0);   // after the router scrolls to the top
+  }
   function method() { setNav("method"); app.innerHTML = window.METHOD_HTML; }
   function about(params) {
-    setNav(""); app.innerHTML = window.ABOUT_HTML();
+    setNav("about"); app.innerHTML = window.ABOUT_HTML();
     const id = params.get("s");
     if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView(), 0);   // after the router scrolls to the top
   }
 
   // helpers shared with portfolio.js
   window.SS = { load, summary, link, starBtn };
+
+  /** Tables that scroll sideways (mostly on phones) need to be reachable with the keyboard to scroll them. */
+  function keyboardScroll() {
+    app.querySelectorAll(".table-wrap").forEach((w) => {
+      if (w.scrollWidth <= w.clientWidth + 1 || w.querySelector("a, button, input, select, [tabindex]")) return;
+      const h = w.closest(".card")?.querySelector("h2");
+      w.tabIndex = 0; w.setAttribute("role", "region");
+      w.setAttribute("aria-label", (h ? h.textContent.replace("?", "").trim() + ": " : "") + "scrollable table");
+    });
+  }
 
   // ---------- router ----------
   async function route() {
@@ -660,11 +726,12 @@
       else if (parts[0] === "compare") { setNav("compare"); await window.comparePage(app, params); }
       else if (parts[0] === "portfolio") { setNav("portfolio"); await window.portfolioPage(app, params); }
       else if (parts[0] === "alerts") { setNav("alerts"); await window.alertsPage(app, params); }
-      else if (parts[0] === "learn") learn();
+      else if (parts[0] === "learn") learn(params);
       else if (parts[0] === "method") method();
       else if (parts[0] === "about") about(params);
       else await home();
       window.scrollTo(0, 0);
+      keyboardScroll();
       window.Alerts.badge();    // watchlist or portfolio may have changed
     } catch (err) {
       console.error(err);

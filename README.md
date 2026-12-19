@@ -10,16 +10,21 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 
 | Page | What it shows |
 | --- | --- |
-| **Home** | S&P 500 / Nasdaq / Dow / Russell tiles, your starred watchlist, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
+| **Home** | A "New to investing? Start here" guide (pick your risk level, read a stock page, try a paper trade; can be hidden), S&P 500 / Nasdaq / Dow / Russell tiles, your starred watchlist, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
 | **Screener** | Every stock on the research list, filter by category, market sector, size, risk, signal, trend, quant score, or your watchlist; sort any column |
 | **Stock page** | Price chart with 50/200-day averages and stop-loss line; quant rating with a 6-factor radar (value, growth, profitability, momentum, estimate revisions, safety), graded against same-sector stocks when the list has 8 or more; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets, whether earnings estimates are being raised or cut, and short interest; insider trades; famous funds holding it; a pre-buy checklist |
 | **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 55-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
 | **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades), with stop-loss and target alerts, a chart against "the same money in SPY", allocation and concentration checks, undo, and several portfolios. **Import your own** from a CSV file, cells pasted from Google Sheets or Excel, or a Google Sheets link that re-syncs each time you open it; trade lists and holdings snapshots both work, with a downloadable template. Export trades as CSV. Covers the 90 researched stocks plus about 175 popular stocks and ETFs (`data/extra_tickers.csv`). Saved in the visitor's browser only. |
 | **Alerts** | What changed across the list, by day: timing-signal changes, golden / death crosses, crossing the 200-day average, RSI above 70 or below 30, moves of 5%+ in a day, new 52-week highs, insider buying and analysts cutting or raising next year's earnings estimate by 2%+ in a week. Filter by all stocks / your watchlist / your paper holdings, by period and by type. A "For you" box (and a badge in the nav) flags paper holdings past their stop or target, earnings within a week, and recent signal changes and estimate cuts or raises on stocks you follow. Stock pages show a 30-day signal strip. |
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
-| **Learn** | The beginner's investing guide, condensed |
+| **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
 | **About** | Disclaimer (not investment advice), privacy (no accounts or tracking; data stays in the browser) and data sources |
+
+**On every page:** search with suggestions as you type (it forgives small typos; press `/` to jump to it). On phones the menu is a
+bottom tab bar, and the site can be installed to the home screen like an app (`site/manifest.webmanifest`, `site/icons/`); once
+visited it still opens offline with the last data it saw (`site/sw.js`). Pages are checked with axe-core for WCAG 2.1 AA in light
+mode, dark mode and on a phone.
 
 ## Where it comes from
 

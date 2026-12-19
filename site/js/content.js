@@ -118,17 +118,8 @@ window.LEARN_HTML = `
   </ol>
 
   <h2 id="l9">Glossary</h2>
-  <ul>
-    <li><b>Bear market:</b> a 20%+ drop from a recent high. <b>Correction:</b> a 10-20% drop.</li>
-    <li><b>Beta:</b> how much a stock moves per 1% move in the market.</li>
-    <li><b>Expense ratio:</b> a fund's annual fee as a percent of your investment.</li>
-    <li><b>Limit order:</b> buy or sell only at a set price or better.</li>
-    <li><b>Market cap:</b> share price × shares outstanding.</li>
-    <li><b>Max drawdown:</b> the worst peak-to-trough fall over a period.</li>
-    <li><b>RSI:</b> 0-100 momentum gauge; above 70 is "overbought", below 30 "oversold".</li>
-    <li><b>Sharpe ratio:</b> return above cash per unit of volatility. Above 1 is good.</li>
-    <li><b>13F:</b> quarterly SEC filing listing a large fund's US stock holdings.</li>
-  </ul>
+  <p>Plain-English meanings of the terms used on this site. On any stock page, tap a dotted word or a <b>?</b> to see the same explanation in place.</p>
+  ${window.Glossary.listHtml()}
 </div>`;
 
 window.METHOD_HTML = `

@@ -75,5 +75,16 @@
     return `<span class="${c}">${l}</span>`;
   }
 
-  window.F = { ok, esc, pct, delta, money, compact, num, ratio, grade, risk, signal, trend };
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  /** "2026-12-18" or "2026-12-18 19:40 UTC" -> "Dec 18, 2026" ("Dec 18" with short). Anything else is returned as is. */
+  function date(d, short = false) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d ?? ""));
+    if (!m) return esc(d || "—");
+    const md = `${MONTHS[+m[2] - 1]} ${+m[3]}`;
+    return short ? md : `${md}, ${m[1]}`;
+  }
+
+  const F = { ok, esc, pct, delta, money, compact, num, ratio, grade, risk, signal, trend, date };
+  if (typeof window !== "undefined") window.F = F;
+  if (typeof module !== "undefined") module.exports = F;
 })();

@@ -215,14 +215,14 @@
           <h2>Side by side</h2>
           <p class="card-sub">★ marks the best value in each row (where "best" is clear-cut).</p>
           <div class="table-wrap"><table class="cmp">
-            <thead><tr><th></th>${data.map((d, i) => `<th><span class="key" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${colors[i]}"></span>
+            <thead><tr><th><span class="sr-only">Measure</span></th>${data.map((d, i) => `<th><span class="key" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${colors[i]}"></span>
               ${SS.link(d.ticker)}<div class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">${F.esc(d.profile.name)}</div></th>`).join("")}</tr></thead>
             <tbody>${table}</tbody></table></div>
         </div>
         <div class="card">
           <h2>Do they move together?</h2>
           <p class="card-sub">Correlation of daily returns over the past year: 1 = always move together, 0 = unrelated.</p>
-          <div class="table-wrap"><table class="corr"><thead><tr><th></th>${data.map((d) => `<th>${F.esc(d.ticker)}</th>`).join("")}</tr></thead><tbody>
+          <div class="table-wrap"><table class="corr"><thead><tr><th><span class="sr-only">Stock</span></th>${data.map((d) => `<th>${F.esc(d.ticker)}</th>`).join("")}</tr></thead><tbody>
             ${data.map((a, i) => `<tr><th>${F.esc(a.ticker)}</th>${data.map((b, j) => {
               if (i === j) return '<td class="cell muted">—</td>';
               const p = pairs.find((x) => (x[0] === a.ticker && x[1] === b.ticker) || (x[1] === a.ticker && x[0] === b.ticker));
