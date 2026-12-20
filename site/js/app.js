@@ -499,6 +499,16 @@
         Exchange data, published twice a month.</p>` : "";
 
 
+    const v = window.Verdict.fromStock(d);
+    const peersNote = g.peer_group ? `Grades compare it with the ${g.peers - 1} other ${F.esc(g.peer_group)} stocks on the list.` : `Grades compare it with the rest of the list.`;
+    const verdictHtml = `
+      <section class="verdict" aria-labelledby="verdict-h">
+        <h2 class="sr-only" id="verdict-h">Summary</h2>
+        <p class="verdict-head">${F.esc(v.headline)}</p>
+        ${v.detail ? `<p class="verdict-detail">${F.esc(v.detail)}</p>` : ""}
+        <p class="verdict-note">${peersNote} A summary of the numbers below, not a recommendation.</p>
+      </section>`;
+
     app.innerHTML = `
       <div class="stock-head">
         <div>
@@ -514,6 +524,8 @@
             `<div class="tile"><span class="label">${l}</span><span class="delta">${F.delta(v, 0)}</span></div>`).join("")}
         </div>
       </div>
+
+      ${verdictHtml}
 
       <div class="grid cols-3">
         <div class="card span-2">
