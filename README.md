@@ -10,8 +10,9 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 
 | Page | What it shows |
 | --- | --- |
-| **Home** | A "New to investing? Start here" guide (pick your risk level, read a stock page, try a paper trade; can be hidden), S&P 500 / Nasdaq / Dow / Russell tiles, your starred watchlist, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
-| **Screener** | Every stock on the research list, filter by category, market sector, size, risk, signal, trend, quant score, or your watchlist; sort any column |
+| **Home** | One line about the site, a search box, three risk buttons (Steady = low risk, Balanced = low and medium, Aggressive = all) and the top picks for the chosen level, each with its one-line summary. Visitors with starred stocks also see "My stocks", with price, signal and quant changes since their last visit. Three layouts are built while one is chosen: preview them at `#/?home=a`, `#/?home=b` and `#/?home=c`; `HOME_LAYOUT` in `site/js/app.js` picks the default |
+| **Market** | S&P 500 / Nasdaq / Dow / Russell tiles, the latest signal changes, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
+| **Screener** | Every stock on the research list, filter by category, market sector, size, risk, signal, trend, quant score, or your watchlist; sort any column. Filters live in the address, so a screen can be bookmarked or shared, and **Save this screen** keeps it under a name. The risk filter starts at the visitor's risk level |
 | **Stock page** | A plain-English summary at the top (strengths and weaknesses from the grades, then risk, trend and signal; `site/js/verdict.js`); an interactive price chart (TradingView Lightweight Charts, `site/js/pricechart.js`): daily candles up to 1 year and weekly candles for 3 and 5 years, or a simple line, with 50/200-day averages, volume, the stop-loss line, insider buys marked, a readout that follows your cursor or finger, and drag/pinch to scroll and zoom; quant rating with a 6-factor radar (value, growth, profitability, momentum, estimate revisions, safety), graded against same-sector stocks when the list has 8 or more; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets, whether earnings estimates are being raised or cut, and short interest; insider trades; famous funds holding it; a pre-buy checklist |
 | **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 55-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
 | **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades), with stop-loss and target alerts, a chart against "the same money in SPY", allocation and concentration checks, undo, and several portfolios. **Import your own** from a CSV file, cells pasted from Google Sheets or Excel, or a Google Sheets link that re-syncs each time you open it; trade lists and holdings snapshots both work, with a downloadable template. Export trades as CSV. Covers the 90 researched stocks plus about 175 popular stocks and ETFs (`data/extra_tickers.csv`). Saved in the visitor's browser only. |
@@ -19,6 +20,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
+| **Settings** | Saved in the browser only (`site/js/prefs.js`): risk level, theme, green/red or blue/orange colors for gains and losses (for red-green color blindness), chart style, saved screens, page-view opt-out, **backup to a file and restore** on another device, and delete everything |
 | **About** | Disclaimer (not investment advice), privacy (no accounts or cookies; data stays in the browser; optional GoatCounter page-view counts with an opt-out) and data sources |
 
 **On every page:** search with suggestions as you type (it forgives small typos; press `/` to jump to it). On phones the menu is a
@@ -53,6 +55,7 @@ site/                    the static website (plain HTML/CSS/JS, no build step)
   data/                  generated JSON (summary.json, funds.json, benchmarks.json, stocks/<T>.json, prices/<T>.json)
   js/importer.js         reads CSV / pasted cells / Google Sheets links for the paper portfolio
   js/pricechart.js       the interactive stock price chart
+  js/prefs.js            visitor settings: risk level, colors, saved screens, backup / restore
   vendor/                TradingView Lightweight Charts (Apache 2.0), copied in so the site needs no outside servers
 tests/                   pytest; tests/js/ has Node tests for the browser code
 .github/workflows/       weekday data refresh + GitHub Pages deploy
