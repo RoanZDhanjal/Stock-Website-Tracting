@@ -7,15 +7,20 @@ import pandas as pd
 from .scoring import Fundamentals
 
 
-def fetch_prices(ticker: str, period: str = "5y") -> pd.Series:
+def fetch_history(ticker: str, period: str = "5y") -> pd.DataFrame:
+    """Daily Open, High, Low, Close (split- and dividend-adjusted) and Volume."""
     import yfinance as yf
 
     hist = yf.Ticker(ticker).history(period=period, auto_adjust=True)
     if hist.empty:
         raise ValueError(f"No price data for {ticker!r} - check the ticker symbol.")
-    prices = hist["Close"]
-    prices.index = prices.index.tz_localize(None)
-    return prices
+    hist = hist[["Open", "High", "Low", "Close", "Volume"]].copy()
+    hist.index = hist.index.tz_localize(None)
+    return hist
+
+
+def fetch_prices(ticker: str, period: str = "5y") -> pd.Series:
+    return fetch_history(ticker, period)["Close"]
 
 
 def fetch_fundamentals(ticker: str) -> Fundamentals:

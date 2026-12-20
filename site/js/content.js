@@ -258,6 +258,11 @@ window.ABOUT_HTML = () => `
     <li>Company names and tickers are trademarks of their owners and are used only to identify the companies. No affiliation is implied.</li>
   </ul>
 
+  <h2 id="credits">Software</h2>
+  <p>Stock page price charts use TradingView Lightweight Charts&trade;, Copyright (c) 2025 TradingView, Inc.,
+    <a href="https://www.tradingview.com/" target="_blank" rel="noopener">https://www.tradingview.com/</a>, under the
+    Apache License 2.0 (a copy is in <code>vendor/lightweight-charts/</code>). ${SITE.name} is not affiliated with TradingView.</p>
+
   <h2 id="terms">Use of this site</h2>
   <p>The site and its data are provided "as is", without warranties of any kind. You are responsible for your own investment decisions, and
     ${SITE.name} and its authors are not liable for losses from using it.</p>

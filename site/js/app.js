@@ -530,7 +530,7 @@
       <div class="grid cols-3">
         <div class="card span-2">
           <div class="chart-controls">
-            <div class="legend" style="margin:0">
+            <div class="legend" id="svg-legend" style="margin:0">
               <span><span class="key" style="background:var(--series-1)"></span>Price</span>
               <span><span class="key" style="background:var(--series-2)"></span>50-day average</span>
               <span><span class="key" style="background:var(--series-3)"></span>200-day average</span>
@@ -619,7 +619,9 @@
     const dates = d.history.dates, close = d.history.close;
     const s50 = Charts.sma(close, 50, d.sma_seed.slice(-49)), s200 = Charts.sma(close, 200, d.sma_seed);
     const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-    const draw = (range) => {
+    const pro = window.PriceChart && window.PriceChart.render(document.getElementById("price-chart"), d, sig);
+    if (pro) document.getElementById("svg-legend").hidden = true;   // the interactive chart shows its own legend
+    const draw = pro ? (range) => window.PriceChart.setRange(range) : (range) => {
       const days = { "3M": 63, "6M": 126, "1Y": 252, "3Y": 756, "5Y": 1260 }[range];
       const i0 = Math.max(0, dates.length - days);
       Charts.lineChart(document.getElementById("price-chart"), dates.slice(i0), [
@@ -628,7 +630,7 @@
         { name: "200-day", values: s200.slice(i0), color: css("--series-3") },
       ], { height: 430, label: `${d.ticker} price, ${range}`, refs: sig ? [{ value: sig.stop_loss, label: `Stop-loss idea ${F.money(sig.stop_loss)}` }] : [] });
     };
-    draw("1Y");
+    if (!pro) draw("1Y");
     document.getElementById("range").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
       document.querySelectorAll("#range button").forEach((x) => x.classList.toggle("on", x === b));
@@ -755,7 +757,8 @@
   let resizeTimer;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (document.getElementById("price-chart")) document.querySelector("#range button.on")?.click(); }, 200);
+    // the simple SVG chart redraws to fit; the interactive one resizes itself (and phones fire resize while scrolling)
+    resizeTimer = setTimeout(() => { if (document.getElementById("price-chart") && !window.LightweightCharts) document.querySelector("#range button.on")?.click(); }, 200);
   });
   route();
 })();
