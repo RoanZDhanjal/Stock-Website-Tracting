@@ -190,6 +190,15 @@ window.METHOD_HTML = `
     earnings within 7 days for stocks you star or hold, and the latest signal change and estimate cut or raise for each of them in the last 5 trading days.
     Signals near a moving average can flip back and forth for a few days; that is a reason to wait for confirmation, not to trade on every change.</p>
 
+  <h2>The summary at the top of each stock page</h2>
+  <p>A few sentences written by a fixed rule from numbers shown further down the page, so two stocks with the same grades get the same words:</p>
+  <ul>
+    <li><b>Strengths</b> are factor grades in the A range, strongest first (up to three). <b>Weaknesses</b> are grades of D or F, weakest first (up to two).</li>
+    <li>The second sentence gives the risk level and score, the price trend and the timing signal.</li>
+    <li>An earnings date is mentioned only if it's within the next 14 days.</li>
+  </ul>
+  <p>It describes the stock; it doesn't tell anyone to buy or sell.</p>
+
   <h2>Backtest</h2>
   <p>Over the last ~10 years each rule decides, at each close, whether to own the stock the next day (no look-ahead). Cash earns 0%, and there are no trading costs or taxes, which
     flatters the strategies that trade often. Compare: buy &amp; hold, own only above the 200-day average, own only while the 50-day is above the 200-day

@@ -415,3 +415,10 @@ table.wrap td { white-space: normal; }
   .star { min-width: 32px; min-height: 32px; }
 }
 @media (max-width: 380px) { .brand span { display: none; } }
+
+/* ---------- plain-English summary at the top of a stock page ---------- */
+.verdict { margin: 0 0 18px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--accent-fill); border-radius: var(--radius); max-width: 78ch; }
+.verdict p { margin: 0; }
+.verdict-head { font-size: 1.12rem; font-weight: 600; line-height: 1.4; }
+.verdict-detail { margin-top: 4px !important; }
+.verdict-note { margin-top: 8px !important; color: var(--text-2); font-size: .8rem; }
