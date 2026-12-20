@@ -709,6 +709,16 @@
   function method() { setNav("method"); app.innerHTML = window.METHOD_HTML; }
   function about(params) {
     setNav("about"); app.innerHTML = window.ABOUT_HTML();
+    const pref = document.getElementById("count-pref");
+    if (pref && window.Stats) {
+      const show = () => {
+        pref.innerHTML = Stats.browserSaysNo() ? "Your browser is asking not to be tracked, so your visits aren't counted."
+          : Stats.active() ? 'Your visits are being counted. <button type="button" class="linkish" id="count-toggle" data-on="0">Stop counting my visits</button>'
+          : 'Your visits are not being counted. <button type="button" class="linkish" id="count-toggle" data-on="1">Count my visits again</button>';
+        document.getElementById("count-toggle")?.addEventListener("click", (e) => { Stats.setCounting(e.target.dataset.on === "1"); show(); });
+      };
+      show();
+    }
     const id = params.get("s");
     if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView(), 0);   // after the router scrolls to the top
   }

@@ -19,7 +19,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
-| **About** | Disclaimer (not investment advice), privacy (no accounts or tracking; data stays in the browser) and data sources |
+| **About** | Disclaimer (not investment advice), privacy (no accounts or cookies; data stays in the browser; optional GoatCounter page-view counts with an opt-out) and data sources |
 
 **On every page:** search with suggestions as you type (it forgives small typos; press `/` to jump to it). On phones the menu is a
 bottom tab bar, and the site can be installed to the home screen like an app (`site/manifest.webmanifest`, `site/icons/`); once
@@ -129,6 +129,18 @@ market closes and deploys `site/` to GitHub Pages. To turn it on:
 2. Optional: **Settings → Secrets and variables → Actions → Variables**, add `SEC_USER_AGENT`
    with your name and email, as the SEC asks automated tools to identify themselves.
 3. **Actions → Refresh data and deploy site → Run workflow** for the first deploy.
+
+### Page-view stats (GoatCounter)
+
+1. Sign up free at [goatcounter.com](https://www.goatcounter.com) and pick a site code, for example `stockscope`
+   (your dashboard will be at `stockscope.goatcounter.com`).
+2. In `site/js/content.js`, set `goatcounter: "stockscope"` (your code) in `window.SITE` and push to `main`.
+3. Open the dashboard to see visits per page (`/`, `/screener`, `/stock/NVDA`, ...), where visitors came from,
+   browsers, screen sizes and countries.
+
+Counting is off while the code is empty. It never runs on localhost, skips browsers that send Do Not Track or
+Global Privacy Control, and anyone (you included) can switch it off for their browser on the About page.
+GoatCounter's `count.js` is served from `site/vendor/goatcounter/`.
 
 ## Ideas for next steps
 

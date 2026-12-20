@@ -1,9 +1,10 @@
 /* Static page content: Learn (condensed from "Stock Market Investing Guide for Beginners"),
    Method (how every number on the site is calculated) and About (disclaimer and privacy). */
 
-/* Site settings for the public version. contact: an email address or https:// link where people
-   can send questions and corrections (leave "" to hide the line). */
-window.SITE = { name: "StockScope", contact: "" };
+/* Site settings for the public version.
+   contact: an email address or https:// link where people can send questions and corrections ("" hides the line).
+   goatcounter: your GoatCounter site code (the "mysite" in mysite.goatcounter.com) to count page views; "" turns counting off. */
+window.SITE = { name: "StockScope", contact: "", goatcounter: "" };
 window.LEARN_HTML = `
 <div class="prose">
   <h1>Learn: investing basics</h1>
@@ -241,7 +242,13 @@ window.ABOUT_HTML = () => `
 
   <h2 id="privacy">Privacy</h2>
   <ul>
-    <li><b>No accounts, cookies, ads or analytics.</b> The site is a set of static files; there is no ${SITE.name} server that receives your data.</li>
+    ${SITE.goatcounter ? `<li><b>No accounts, cookies or ads.</b> The site is a set of static files; there is no ${SITE.name} server that receives your data.</li>
+    <li><b>Page-view counts.</b> To see which pages are useful, the site counts visits with <a href="https://www.goatcounter.com/help/privacy" target="_blank" rel="noopener">GoatCounter</a>,
+      which uses no cookies and doesn't store IP addresses. Each count records the page (for example <code>/stock/NVDA</code>, without your filters or portfolio),
+      the site you came from, your browser, screen width and country. Nothing you type, import or save is sent.
+      Visits aren't counted if your browser sends Do Not Track or Global Privacy Control.
+      <span id="count-pref"></span></li>`
+      : `<li><b>No accounts, cookies, ads or analytics.</b> The site is a set of static files; there is no ${SITE.name} server that receives your data.</li>`}
     <li><b>Your watchlist, paper portfolios and settings are saved in your browser</b> (local storage) on this device only. Clearing your browser data deletes them;
       use <i>Download trades (CSV)</i> or <i>Copy full backup</i> on the Portfolio page to keep a copy.</li>
     <li><b>Imported files and pasted cells</b> are read inside your browser and never uploaded.</li>
