@@ -224,36 +224,19 @@
   }
 
   // ---------- home ----------
-  // Three layouts while the site owner chooses one; preview them with #/?home=a, #/?home=b or #/?home=c.
-  const HOME_LAYOUT = "a";
   const RISK_ORDER = ["steady", "balanced", "aggressive"];
+  const RISK_SHORT = { steady: "Low risk", balanced: "Low + medium", aggressive: "All stocks" };
 
-  /** Best-rated stocks that fit a risk style (or exactly one risk level), highest quant score first. */
-  function picksFor(stocks, style, n, onlyLevel) {
-    return stocks.filter((r) => F.ok(r.quant) && (onlyLevel ? r.risk_level === onlyLevel : Prefs.riskFits(r.risk_level, style)))
-      .sort((a, b) => b.quant - a.quant).slice(0, n);
+  /** Best-rated stocks that fit a risk style, highest quant score first. */
+  function picksFor(stocks, style, n) {
+    return stocks.filter((r) => F.ok(r.quant) && Prefs.riskFits(r.risk_level, style)).sort((a, b) => b.quant - a.quant).slice(0, n);
   }
   const headlineOf = (r) => Verdict.summarize({ grades: r.grades || {}, risk_level: r.risk_level, risk_score: r.risk_score, trend: r.trend, signal: r.signal }).headline;
   const screenerHref = (style) => `#/screener${Prefs.RISK[style] && Prefs.RISK[style].filter ? "?risk=" + encodeURIComponent(Prefs.RISK[style].filter) : "?risk=any"}`;
   const countFor = (stocks, style) => stocks.filter((r) => Prefs.riskFits(r.risk_level, style)).length;
 
-  function riskButtons(style, big) {
-    return `<div class="risk-pick${big ? " big" : ""}" role="group" aria-labelledby="risk-h">
-      ${RISK_ORDER.map((k) => `<button type="button" data-style="${k}" aria-pressed="${style === k}">
-        <b>${Prefs.RISK[k].name}</b>${big ? `<span>${F.esc(Prefs.RISK[k].blurb)}</span>` : `<span>${k === "steady" ? "Low risk" : k === "balanced" ? "Low + medium" : "All stocks"}</span>`}</button>`).join("")}
-    </div>`;
-  }
-  function pickCard(r) {
-    return `<article class="pick card">
-      <div class="pick-top">${starBtn(r.ticker)} <a class="tkr" href="#/stock/${encodeURIComponent(r.ticker)}">${F.esc(r.ticker)}</a>
-        <span class="co">${F.esc(r.company)}</span></div>
-      <div class="pick-meta">${quantCell(r.quant)} <span class="muted small">quant</span> · ${F.risk(r.risk_level, r.risk_score)}</div>
-      <p>${F.esc(headlineOf(r))}</p>
-      <a class="small" href="#/stock/${encodeURIComponent(r.ticker)}">Open the stock page<span class="sr-only"> for ${F.esc(r.company)}</span> →</a>
-    </article>`;
-  }
   /** "My stocks": the watchlist with what changed since the last data day this browser saw. */
-  function myStocks(s, seen, mine) {
+  function myStocks(seen, mine) {
     if (!mine.length) return "";
     const since = seen && seen.prev_as_of ? F.date(seen.prev_as_of, true) : "";
     const notes = (r) => {
@@ -266,7 +249,7 @@
       return out.length ? `<div class="small muted">${out.join(" · ")}</div>` : "";
     };
     return `<section class="card my-stocks" aria-labelledby="mine-h">
-      <h2 id="mine-h">My stocks <a class="small" href="#/screener?watch=1">Open in screener →</a></h2>
+      <h2 id="mine-h">My stocks <a class="small" href="#/screener?watch=1&risk=any">Open in screener →</a></h2>
       <p class="card-sub">${since ? `Changes since your last visit (${since} close).` : "Your watchlist. Next time, this shows what changed since your visit."}</p>
       <div class="table-wrap"><table>
         <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant</th><th>Signal</th></tr></thead>
@@ -274,140 +257,77 @@
           <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
           <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
       </table></div>
-      ${mine.length > 8 ? `<p class="small"><a href="#/screener?watch=1">All ${mine.length} watchlist stocks →</a></p>` : ""}
+      ${mine.length > 8 ? `<p class="small"><a href="#/screener?watch=1&risk=any">All ${mine.length} watchlist stocks →</a></p>` : ""}
     </section>`;
   }
-  const homeSearch = () => `
-    <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
-      <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Apple or NVDA" aria-label="Search stocks by ticker or company"
-        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
-      <ul class="search-list" id="home-search-list" role="listbox" aria-label="Matching stocks" hidden></ul>
-    </form>`;
 
-  async function home(params) {
+  async function home() {
     setNav("home");
     const s = await summary();
     const stocks = s.stocks;
     const wl = watchlist.get();
     const mine = stocks.filter((r) => wl.has(r.ticker));
     const seen = Prefs.noteVisit(s.as_of, mine);
-    const layout = ["a", "b", "c"].includes(params && params.get("home")) ? params.get("home") : HOME_LAYOUT;
     let style = Prefs.riskLevel();
-    const lead = `${stocks.length} researched growth stocks, graded every weekday. Every grade shows its math.`;
-    const footLine = `<p class="home-foot">Prices from the market close on ${F.date(s.as_of)} · <a href="#/market">See today's market →</a></p>`;
 
-    // the picks block redraws when the visitor picks a risk style
-    const picksHtml = {
-      a: (st) => {
-        const ps = picksFor(stocks, st, 3);
-        return `<h3>${st ? `Top picks for ${Prefs.RISK[st].name.toLowerCase()} investors` : "Top-rated stocks"}</h3>
-          <div class="picks">${ps.map(pickCard).join("")}</div>
-          <p class="small"><a href="${screenerHref(st)}">See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks in the screener →</a></p>`;
-      },
-      b: (st) => {
-        const ps = picksFor(stocks, st, 5);
-        return `<div class="table-wrap"><table class="pick-table">
-          <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Quant</th><th>Risk</th><th>In one line</th></tr></thead>
-          <tbody>${ps.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
-            <td class="r">${quantCell(r.quant)}</td><td>${F.risk(r.risk_level, r.risk_score)}</td><td class="why">${F.esc(headlineOf(r))}</td></tr>`).join("")}</tbody>
-        </table></div>
-        <p class="small"><a href="${screenerHref(st)}">See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks →</a></p>`;
-      },
-    };
+    const picksHtml = (st) => `<div class="table-wrap"><table class="pick-table">
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Quant</th><th>Risk</th><th>In one line</th></tr></thead>
+        <tbody>${picksFor(stocks, st, 5).map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
+          <td class="r">${quantCell(r.quant)}</td><td>${F.risk(r.risk_level, r.risk_score)}</td><td class="why">${F.esc(headlineOf(r))}</td></tr>`).join("")}</tbody>
+      </table></div>
+      <p class="small"><a href="${screenerHref(st)}">See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks →</a></p>`;
 
-    if (layout === "a") {
-      app.innerHTML = `
-        <div class="home home-a">
+    const up = stocks.filter((r) => r.change_1d > 0).length;
+    const days = [...new Set((s.alerts || []).map((a) => a.date))].sort().reverse();
+    const sigs = (s.alerts || []).filter((a) => a.type === "signal" && a.date === days[0]).length;
+    const moves = [...stocks].filter((r) => F.ok(r.change_1d)).sort((a, b) => b.change_1d - a.change_1d);
+
+    app.innerHTML = `
+      <div class="home">
+        <div class="home-main">
           <section class="home-hero">
-            <h1>Find growth stocks that match the risk you can take.</h1>
-            <p>${lead}</p>
-            ${homeSearch()}
+            <h1>Growth stocks, graded and explained.</h1>
+            <p>${stocks.length} researched growth stocks, graded every weekday. Every grade shows its math.</p>
+            <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
+              <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Apple or NVDA" aria-label="Search stocks by ticker or company"
+                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
+              <ul class="search-list" id="home-search-list" role="listbox" aria-label="Matching stocks" hidden></ul>
+            </form>
           </section>
-          ${myStocks(s, seen, mine)}
-          <section class="card risk-card" aria-labelledby="risk-h">
-            <h2 id="risk-h">How much risk can you take?</h2>
-            ${riskButtons(style, true)}
-            <div id="picks" aria-live="polite">${picksHtml.a(style)}</div>
+          ${myStocks(seen, mine)}
+          <section class="card" aria-labelledby="risk-h">
+            <h2 id="risk-h">Best rated for the risk you can take</h2>
+            <div class="risk-pick" role="group" aria-labelledby="risk-h">
+              ${RISK_ORDER.map((k) => `<button type="button" data-style="${k}" aria-pressed="${style === k}" title="${F.esc(Prefs.RISK[k].blurb)}">
+                <b>${Prefs.RISK[k].name}</b><span>${RISK_SHORT[k]}</span></button>`).join("")}
+            </div>
+            <div id="picks" aria-live="polite">${picksHtml(style)}</div>
           </section>
-          ${footLine}
-        </div>`;
-    } else if (layout === "b") {
-      const up = stocks.filter((r) => r.change_1d > 0).length;
-      const days = [...new Set((s.alerts || []).map((a) => a.date))].sort().reverse();
-      const sigs = (s.alerts || []).filter((a) => a.type === "signal" && a.date === days[0]).length;
-      const best = [...stocks].filter((r) => F.ok(r.change_1d)).sort((a, b) => b.change_1d - a.change_1d);
-      app.innerHTML = `
-        <div class="home home-b">
-          <div class="home-b-main">
-            <section class="home-hero">
-              <h1>Growth stocks, graded and explained.</h1>
-              <p>${lead}</p>
-              ${homeSearch()}
-            </section>
-            ${myStocks(s, seen, mine)}
-            <section class="card" aria-labelledby="risk-h">
-              <h2 id="risk-h">Best rated for the risk you can take</h2>
-              ${riskButtons(style, false)}
-              <div id="picks" aria-live="polite">${picksHtml.b(style)}</div>
-            </section>
-          </div>
-          <aside class="card home-today" aria-labelledby="today-h">
-            <h2 id="today-h">Today</h2>
-            <p class="card-sub">Market close on ${F.date(s.as_of)}</p>
-            ${s.benchmarks.slice(0, 2).map((b) => `<div class="today-row"><span>${F.esc(b.name)}</span><span>${F.delta(b.change_1d, 2)}</span></div>`).join("")}
-            <div class="today-row"><span>Stocks on the list that rose</span><span class="num">${up} of ${stocks.length}</span></div>
-            <div class="today-row"><span>Timing signals that changed</span><span class="num">${sigs}</span></div>
-            ${best.length ? `<div class="today-row"><span>Biggest gain</span><span>${link(best[0].ticker)} ${F.delta(best[0].change_1d)}</span></div>
-              <div class="today-row"><span>Biggest drop</span><span>${link(best[best.length - 1].ticker)} ${F.delta(best[best.length - 1].change_1d)}</span></div>` : ""}
-            <p style="margin-top:12px"><a class="btn" href="#/market">See today's market</a></p>
-            <h3 style="margin-top:18px">New to investing?</h3>
-            <ul class="plain-links">
-              <li><a href="#/learn">Learn the basics in 10 minutes</a></li>
-              <li><a href="#/portfolio">Practise with pretend money</a></li>
-              <li><a href="#/method">How the grades work</a></li>
-            </ul>
-          </aside>
-        </div>`;
-    } else {
-      const LEVEL_OF = { steady: "Low", balanced: "Medium", aggressive: "High" };
-      const ADDS = { steady: "Its best-rated stocks", balanced: "Adds medium-risk stocks, like", aggressive: "Adds high-risk stocks, like" };
-      app.innerHTML = `
-        <div class="home home-c">
-          <section class="home-hero">
-            <h1>Pick your style. We'll show you the stocks that fit.</h1>
-            <p>${lead}</p>
-            ${homeSearch()}
-          </section>
-          ${myStocks(s, seen, mine)}
-          <h2 class="sr-only" id="risk-h">How much risk can you take?</h2>
-          <div class="styles">
-            ${RISK_ORDER.map((k) => {
-              const ps = picksFor(stocks, k, 3, LEVEL_OF[k]);
-              return `<section class="card style-col${style === k ? " chosen" : ""}" aria-labelledby="st-${k}">
-                <h3 id="st-${k}">${Prefs.RISK[k].name}</h3>
-                <p class="muted small">${F.esc(Prefs.RISK[k].blurb)} <b>${countFor(stocks, k)} stocks.</b></p>
-                <p class="card-sub">${ADDS[k]}:</p>
-                <ul class="style-list">${ps.map((r) => `<li>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>
-                  <div class="small">${F.esc(headlineOf(r))}</div></li>`).join("")}</ul>
-                <div class="style-actions">
-                  <button type="button" class="btn${style === k ? " primary" : ""}" data-style="${k}" aria-pressed="${style === k}">${style === k ? "✓ My style" : "This is me"}</button>
-                  <a class="small" href="${screenerHref(k)}">See all ${countFor(stocks, k)} →</a>
-                </div>
-              </section>`;
-            }).join("")}
-          </div>
-          ${footLine}
-        </div>`;
-    }
+        </div>
+        <aside class="card home-today" aria-labelledby="today-h">
+          <h2 id="today-h">Today</h2>
+          <p class="card-sub">Market close on ${F.date(s.as_of)}</p>
+          ${s.benchmarks.slice(0, 2).map((b) => `<div class="today-row"><span>${F.esc(b.name)}</span><span>${F.delta(b.change_1d, 2)}</span></div>`).join("")}
+          <div class="today-row"><span>Stocks on the list that rose</span><span class="num">${up} of ${stocks.length}</span></div>
+          <div class="today-row"><span>Timing signals that changed</span><span class="num">${sigs}</span></div>
+          ${moves.length ? `<div class="today-row"><span>Biggest gain</span><span>${link(moves[0].ticker)} ${F.delta(moves[0].change_1d)}</span></div>
+            <div class="today-row"><span>Biggest drop</span><span>${link(moves[moves.length - 1].ticker)} ${F.delta(moves[moves.length - 1].change_1d)}</span></div>` : ""}
+          <p style="margin-top:12px"><a class="btn" href="#/market">See today's market</a></p>
+          <h3 style="margin-top:18px">New to investing?</h3>
+          <ul class="plain-links">
+            <li><a href="#/learn">Learn the basics in 10 minutes</a></li>
+            <li><a href="#/portfolio">Practise with pretend money</a></li>
+            <li><a href="#/method">How the grades work</a></li>
+          </ul>
+        </aside>
+      </div>`;
 
     Search.init(() => Promise.resolve(stocks), { form: "home-search", input: "home-search-input", list: "home-search-list", prefix: "hs-", slash: false });
     app.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => {
-      const k = b.dataset.style;
-      style = Prefs.riskLevel() === k && layout === "c" ? "" : k;   // in layout C the chosen button toggles off
+      style = b.dataset.style;
       Prefs.setRiskLevel(style);
-      if (layout === "c") return home(params);
-      app.querySelectorAll(".risk-pick [data-style]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.style === style));
-      document.getElementById("picks").innerHTML = picksHtml[layout](style);
+      app.querySelectorAll("[data-style]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.style === style));
+      document.getElementById("picks").innerHTML = picksHtml(style);
       keyboardScroll();
     }));
   }
@@ -1094,7 +1014,7 @@
       else if (parts[0] === "about") about(params);
       else if (parts[0] === "market") await market();
       else if (parts[0] === "settings") await settingsPage();
-      else await home(params);
+      else await home();
       window.scrollTo(0, 0);
       keyboardScroll();
       window.Alerts.badge();    // watchlist or portfolio may have changed

@@ -431,54 +431,28 @@ table.wrap td { white-space: normal; }
 a.theme-toggle:hover { text-decoration: none; }
 .theme-toggle.active { color: var(--accent); border-color: var(--accent); }
 
-/* ---------- home ---------- */
-.home { max-width: 1100px; margin: 0 auto; }
+/* ---------- home: main column and a "Today" panel ---------- */
+.home { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 20px; align-items: start; max-width: 1100px; margin: 0 auto; }
 .home-hero { padding: 28px 0 18px; }
-.home-hero h1 { font-size: 2.1rem; letter-spacing: -.01em; max-width: 22ch; }
+.home-hero h1 { font-size: 1.9rem; letter-spacing: -.01em; max-width: 22ch; }
 .home-hero p { color: var(--text-2); font-size: 1.05rem; max-width: 60ch; }
 .home-search { position: relative; max-width: 620px; margin-top: 14px; }
 .home-search input { width: 100%; font-family: inherit; font-size: 1.05rem; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .home-search input::placeholder { color: var(--text-2); }
 .home-search .search-list { top: calc(100% + 4px); left: 0; right: 0; width: auto; }
-.home > .card, .home-b-main > .card { margin-top: 16px; }
-.home-foot { text-align: center; color: var(--text-2); margin: 22px 0 8px; }
+.home-main > .card { margin-top: 16px; }
 .risk-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 6px 0 16px; }
 .risk-pick button { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px;
   background: var(--surface); color: var(--text); font: inherit; cursor: pointer; min-height: 44px; }
 .risk-pick button span { color: var(--text-2); font-size: .85rem; }
-.risk-pick.big button { padding: 14px 16px; }
-.risk-pick.big button b { font-size: 1.1rem; }
 .risk-pick button:hover { border-color: var(--accent); }
 .risk-pick button[aria-pressed="true"] { border: 2px solid var(--accent-fill); background: var(--accent-soft); padding: 9px 13px; }
-.risk-pick.big button[aria-pressed="true"] { padding: 13px 15px; }
 .risk-pick button[aria-pressed="true"] b::before { content: "✓ "; color: var(--accent); }
-.picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 8px 0 10px; }
-.pick { display: flex; flex-direction: column; gap: 6px; box-shadow: none; background: var(--surface-2); border-color: transparent; }
-.pick p { margin: 0; flex: 1; }
-.pick-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.pick-top .tkr { font-size: 1.15rem; font-weight: 700; }
-.pick-meta { font-size: .85rem; }
-/* layout B: main column and a "Today" panel */
-.home-b { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 20px; align-items: start; }
-.home-b .home-hero h1 { font-size: 1.9rem; }
+.pick-table td.why { white-space: normal; min-width: 220px; color: var(--text-2); font-size: .88rem; }
 .home-today { position: sticky; top: 76px; margin-top: 28px; }
 .today-row { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--grid); font-size: .92rem; }
 .plain-links { margin: 0; padding-left: 18px; }
 .plain-links li { margin: 4px 0; }
-.pick-table td.why { white-space: normal; min-width: 220px; color: var(--text-2); font-size: .88rem; }
-/* layout C: three styles side by side */
-.home-c .home-hero { text-align: center; }
-.home-c .home-hero h1, .home-c .home-hero p { margin-left: auto; margin-right: auto; }
-.home-c .home-search { margin-left: auto; margin-right: auto; }
-.styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 16px; }
-.style-col { display: flex; flex-direction: column; }
-.style-col h3 { font-size: 1.3rem; }
-.style-col.chosen { border: 2px solid var(--accent-fill); }
-.style-list { list-style: none; margin: 0 0 12px; padding: 0; flex: 1; }
-.style-list li { padding: 8px 0; border-bottom: 1px solid var(--grid); }
-.style-list li .small { color: var(--text-2); margin-top: 2px; }
-.style-list .tkr, .pick .tkr { text-decoration: none; }
-.style-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 
 /* ---------- screener: saved screens ---------- */
 .saved-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
@@ -509,15 +483,14 @@ a.theme-toggle:hover { text-decoration: none; }
   .home-hero { padding: 14px 0 6px; }
   .home-hero h1 { font-size: 1.55rem; }
   .home-search { display: none; }   /* the header search box is full width on phones */
-  .risk-pick, .picks, .styles, .settings { grid-template-columns: 1fr; }
-  .risk-pick:not(.big) { grid-template-columns: repeat(3, 1fr); }
-  .home-b { grid-template-columns: minmax(0, 1fr); }
-  /* phones: each pick becomes a small block (star, stock, quant, then the one-line summary underneath) */
+  .settings { grid-template-columns: 1fr; }
+  .home { grid-template-columns: minmax(0, 1fr); }
+  .home-today { position: static; margin-top: 0; }
+  /* phones: each pick becomes a small block (star, stock, quant, then risk and the one-line summary underneath) */
   .pick-table thead { display: none; }
   .pick-table tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--grid); }
   .pick-table td { border: 0; padding: 0; white-space: normal; }
   .pick-table td:nth-child(4) { grid-column: 2 / -1; }
   .pick-table td.why { grid-column: 2 / -1; min-width: 0; margin-top: 2px; }
   a.theme-toggle[href="#/settings"] { display: none; }   /* Settings is in the More menu on phones */
-  .home-today { position: static; margin-top: 0; }
 }
