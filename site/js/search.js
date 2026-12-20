@@ -35,8 +35,11 @@
       .slice(0, limit).map(([, r]) => r);
   }
 
-  function init(getStocks) {
-    const form = document.getElementById("search"), input = document.getElementById("search-input"), list = document.getElementById("search-list");
+  /** Wire a search box. The header box is the default; the home page passes its own ids, a different option-id prefix and no "/" shortcut. */
+  function init(getStocks, opts = {}) {
+    const o = { form: "search", input: "search-input", list: "search-list", prefix: "sr-", slash: true, ...opts };
+    const form = document.getElementById(o.form), input = document.getElementById(o.input), list = document.getElementById(o.list);
+    if (!form || !input || !list) return;
     let items = [], active = -1;
     const esc = window.F.esc;
 
@@ -45,7 +48,7 @@
     const mark = (i) => {
       active = i;
       list.querySelectorAll("[role=option]").forEach((o, j) => o.setAttribute("aria-selected", j === i));
-      if (i >= 0) { input.setAttribute("aria-activedescendant", "sr-" + i); list.children[i]?.scrollIntoView({ block: "nearest" }); }
+      if (i >= 0) { input.setAttribute("aria-activedescendant", o.prefix + i); list.children[i]?.scrollIntoView({ block: "nearest" }); }
       else input.removeAttribute("aria-activedescendant");
     };
     async function update() {
@@ -53,7 +56,7 @@
       if (!q) return close();
       items = rank(await getStocks(), q);
       list.innerHTML = items.length
-        ? items.map((r, i) => `<li role="option" id="sr-${i}" aria-selected="false" data-t="${esc(r.ticker)}">
+        ? items.map((r, i) => `<li role="option" id="${o.prefix}${i}" aria-selected="false" data-t="${esc(r.ticker)}">
             <b>${esc(r.ticker)}</b> <span class="sr-co">${esc(r.company)}</span><span class="sr-cat">${esc(r.category)}</span></li>`).join("")
         : `<li class="sr-none">No stock on the list matches "${esc(q)}". Press Enter to search the screener.</li>`;
       list.hidden = false;
@@ -81,7 +84,7 @@
     list.addEventListener("mousedown", (e) => e.preventDefault());   // keep focus in the box while clicking
     list.addEventListener("click", (e) => { const o = e.target.closest("[data-t]"); if (o) go(`#/stock/${encodeURIComponent(o.dataset.t)}`); });
     input.addEventListener("blur", () => setTimeout(close, 100));
-    document.addEventListener("keydown", (e) => {
+    if (o.slash) document.addEventListener("keydown", (e) => {
       if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(input|textarea|select)$/i.test(document.activeElement?.tagName || "") && !document.activeElement?.isContentEditable) {
         e.preventDefault(); input.focus();
       }

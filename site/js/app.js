@@ -49,14 +49,19 @@
     if (t) m.content = t === "dark" ? "#191919" : "#ffffff";
   });
   if (savedTheme) { document.documentElement.dataset.theme = savedTheme; barColor(savedTheme); }
+  /** "light", "dark", or "" to follow the device. */
+  function setTheme(t) {
+    if (t) { document.documentElement.dataset.theme = t; localStorage.setItem("stockscope.theme", t); barColor(t); }
+    else {
+      delete document.documentElement.dataset.theme; localStorage.removeItem("stockscope.theme");
+      document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = m.media.includes("dark") ? "#191919" : "#ffffff"; });
+    }
+  }
   themeBtn.addEventListener("click", () => {
     const dark = document.documentElement.dataset.theme
       ? document.documentElement.dataset.theme === "dark"
       : matchMedia("(prefers-color-scheme: dark)").matches;
-    const next = dark ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem("stockscope.theme", next);
-    barColor(next);
+    setTheme(dark ? "light" : "dark");
     route(); // redraw charts with the new colors
   });
 
@@ -69,7 +74,7 @@
 
   // ---------- phone menu: the "More" button in the bottom tab bar ----------
   const moreBtn = document.getElementById("more-btn"), moreMenu = document.getElementById("more-menu");
-  const MORE_PAGES = new Set(["compare", "investors", "learn", "method", "about"]);
+  const MORE_PAGES = new Set(["market", "compare", "investors", "learn", "method", "about", "settings"]);
   const closeMore = (focusBtn) => {
     if (moreMenu.hidden) return;
     moreMenu.hidden = true; moreBtn.setAttribute("aria-expanded", "false");
@@ -114,58 +119,27 @@
   }
 
   // ---------- pages ----------
-  async function home() {
-    setNav("home");
+  /** Today's market: everything the old front page showed, one click from Home. */
+  async function market() {
+    setNav("market");
     const s = await summary();
     const stocks = s.stocks;
-    const wl = watchlist.get();
     const by = (k, dir = -1) => [...stocks].filter((r) => F.ok(r[k])).sort((a, b) => dir * (a[k] - b[k]));
     const top = stocks.filter((r) => F.ok(r.quant)).slice(0, 8);
     const gainers = by("change_1d").slice(0, 5), losers = by("change_1d", 1).slice(0, 5);
     const dips = stocks.filter((r) => r.signal === "BUY THE DIP");
     const insiders = stocks.filter((r) => r.insider_buys > 0).sort((a, b) => b.insider_buys - a.insider_buys);
     const owned = [...stocks].filter((r) => r.funds.length).sort((a, b) => b.funds.length - a.funds.length).slice(0, 6);
-    const mine = stocks.filter((r) => wl.has(r.ticker));
     const up = stocks.filter((r) => r.change_1d > 0).length;
     const alertDays = [...new Set((s.alerts || []).map((a) => a.date))].sort().reverse();
     const latestSig = (s.alerts || []).filter((a) => a.type === "signal" && a.date === alertDays[0]);
     const recentSig = latestSig.length ? latestSig
       : (s.alerts || []).filter((a) => a.type === "signal" && alertDays.slice(0, 5).includes(a.date));
-
-    const START_KEY = "stockscope.start.hidden";
-    const showStart = !localStorage.getItem(START_KEY);
-    const first = top.find((r) => r.size === "Mega" || r.size === "Large") || top[0];   // a familiar name for a first look
-    const startHtml = `
-      <section class="start card" aria-labelledby="start-h">
-        <div class="start-intro">
-          <h2 id="start-h">New to investing? Start here</h2>
-          <p>Three steps, about five minutes. Nothing on this site uses real money.</p>
-          <button type="button" class="linkish small" id="start-hide">Hide this guide</button>
-        </div>
-        <ol class="start-steps">
-          <li><b>Pick how much risk you can take</b>
-            <span>See only the stocks whose past ups and downs fit.</span>
-            <span class="start-risk" role="group" aria-label="Risk you can take">
-              <a class="btn small" href="#/screener?risk=Low">Low</a><a class="btn small" href="#/screener?risk=Low%2BMedium">Medium</a><a class="btn small" href="#/screener">High</a></span></li>
-          <li><b>Open a stock and read three things</b>
-            <span>Its risk score, its grades and why it's on the list. Tap any dotted word for a plain-English meaning.</span>
-            ${first ? `<a href="#/stock/${encodeURIComponent(first.ticker)}">Try ${F.esc(first.company)}</a>` : ""}</li>
-          <li><b>Practise with pretend money</b>
-            <span>Make paper trades and see how they do against the S&amp;P 500.</span>
-            <a href="#/portfolio">Open the paper portfolio</a></li>
-        </ol>
-      </section>`;
     const li = (r, right) => `<li><span>${starBtn(r.ticker)} ${link(r.ticker)} <span class="co small">${F.esc(r.company)}</span></span><span>${right}</span></li>`;
 
     app.innerHTML = `
-      <section class="hero">
-        <h1>Growth-stock research you can check</h1>
-        <p>${stocks.length} researched growth stocks, each with a 1-10 risk score, A-F factor grades,
-        backtested buy/sell signals and what famous investors own. Every formula is on the
-        <a href="#/method">Method</a> page. Prices from the market close on ${F.date(s.as_of)}.
-        ${showStart ? "" : '<button type="button" class="linkish" id="start-show">New here? Show the starter guide</button>'}</p>
-      </section>
-      ${showStart ? startHtml : ""}
+      <h1>Today's market</h1>
+      <p class="muted">Prices from the market close on ${F.date(s.as_of)}. ${up} of ${stocks.length} stocks on the list rose. Sparklines show the last 3 months.</p>
 
       <div class="grid cols-4">
         ${s.benchmarks.map((b) => `
@@ -176,17 +150,6 @@
               ${Charts.sparkline(b.spark)}</div>
           </div>`).join("")}
       </div>
-
-      <p class="muted small" style="margin-top:10px">${up} of ${stocks.length} watchlist stocks rose today. Sparklines show the last 3 months.</p>
-
-      ${mine.length ? `
-      <h2 class="section-title">My watchlist <a class="small" href="#/screener?watch=1">Open in screener →</a></h2>
-      <div class="card table-wrap"><table>
-        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant</th><th>Risk</th><th>Signal</th><th class="r">3M</th></tr></thead>
-        <tbody>${mine.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
-          <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
-          <td>${F.risk(r.risk_level, r.risk_score)}</td><td>${F.signal(r.signal, true)}</td><td class="r">${Charts.sparkline(r.spark, 90, 26)}</td></tr>`).join("")}</tbody>
-      </table></div>` : ""}
 
       <div class="card" style="margin-top:20px">
         <h2>Signal changes ${latestSig.length ? `on ${Alerts.niceDate(alertDays[0])}` : "this week"} <a class="small" href="#/alerts">All alerts →</a></h2>
@@ -232,12 +195,10 @@
           <p class="card-sub">Open-market purchases by executives or directors in the last 6 months, one of the more meaningful signals.</p>
           ${insiders.length ? `<ul class="mini-list">${insiders.slice(0, 8).map((r) => li(r, `<span class="small">${r.insider_buys} buy${r.insider_buys > 1 ? "s" : ""}</span>`)).join("")}</ul>` : '<p class="muted">No open-market insider buying.</p>'}</div>
         <div class="card"><h2>Superinvestor favorites <a class="small" href="#/investors">All funds →</a></h2>
-          <p class="card-sub">Watchlist stocks held by the most of the 13 tracked funds (latest 13F filings).</p>
+          <p class="card-sub">Stocks on the list held by the most of the 13 tracked funds (latest 13F filings).</p>
           <ul class="mini-list">${owned.map((r) => li(r, `<span class="small">${r.funds.length} fund${r.funds.length > 1 ? "s" : ""}</span>`)).join("")}</ul></div>
       </div>`;
 
-    document.getElementById("start-hide")?.addEventListener("click", () => { localStorage.setItem(START_KEY, "1"); home(); });
-    document.getElementById("start-show")?.addEventListener("click", () => { localStorage.removeItem(START_KEY); home(); });
     const drawHeat = (key) => {
       const groups = s.categories.map((c) => [c, stocks.filter((r) => r.category === c)]);
       const lim = key === "change_1d" ? 0.04 : key === "change_5d" ? 0.08 : key === "change_1m" ? 0.15 : 0.5;
@@ -260,6 +221,115 @@
       document.querySelectorAll("#heat-range button").forEach((x) => x.classList.toggle("on", x === b));
       drawHeat(b.dataset.k);
     });
+  }
+
+  // ---------- home ----------
+  const RISK_ORDER = ["steady", "balanced", "aggressive"];
+  const RISK_SHORT = { steady: "Low risk", balanced: "Low + medium", aggressive: "All stocks" };
+
+  /** Best-rated stocks that fit a risk style, highest quant score first. */
+  function picksFor(stocks, style, n) {
+    return stocks.filter((r) => F.ok(r.quant) && Prefs.riskFits(r.risk_level, style)).sort((a, b) => b.quant - a.quant).slice(0, n);
+  }
+  const headlineOf = (r) => Verdict.summarize({ grades: r.grades || {}, risk_level: r.risk_level, risk_score: r.risk_score, trend: r.trend, signal: r.signal }).headline;
+  const screenerHref = (style) => `#/screener${Prefs.RISK[style] && Prefs.RISK[style].filter ? "?risk=" + encodeURIComponent(Prefs.RISK[style].filter) : "?risk=any"}`;
+  const countFor = (stocks, style) => stocks.filter((r) => Prefs.riskFits(r.risk_level, style)).length;
+
+  /** "My stocks": the watchlist with what changed since the last data day this browser saw. */
+  function myStocks(seen, mine) {
+    if (!mine.length) return "";
+    const since = seen && seen.prev_as_of ? F.date(seen.prev_as_of, true) : "";
+    const notes = (r) => {
+      const c = Prefs.changeOf(seen, r);
+      if (!c) return "";
+      const out = [];
+      if (F.ok(c.price) && Math.abs(c.price) >= 0.0005) out.push(`${F.delta(c.price)} since ${since}`);
+      if (c.signal) out.push(`signal was ${F.signal(c.signal, true)}`);
+      if (F.ok(c.quant)) out.push(`quant ${c.quant > 0 ? "up" : "down"} ${Math.abs(c.quant).toFixed(2)}`);
+      return out.length ? `<div class="small muted">${out.join(" · ")}</div>` : "";
+    };
+    return `<section class="card my-stocks" aria-labelledby="mine-h">
+      <h2 id="mine-h">My stocks <a class="small" href="#/screener?watch=1&risk=any">Open in screener →</a></h2>
+      <p class="card-sub">${since ? `Changes since your last visit (${since} close).` : "Your watchlist. Next time, this shows what changed since your visit."}</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant</th><th>Signal</th></tr></thead>
+        <tbody>${mine.slice(0, 8).map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>${notes(r)}</td>
+          <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
+          <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
+      </table></div>
+      ${mine.length > 8 ? `<p class="small"><a href="#/screener?watch=1&risk=any">All ${mine.length} watchlist stocks →</a></p>` : ""}
+    </section>`;
+  }
+
+  async function home() {
+    setNav("home");
+    const s = await summary();
+    const stocks = s.stocks;
+    const wl = watchlist.get();
+    const mine = stocks.filter((r) => wl.has(r.ticker));
+    const seen = Prefs.noteVisit(s.as_of, mine);
+    let style = Prefs.riskLevel();
+
+    const picksHtml = (st) => `<div class="table-wrap"><table class="pick-table">
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Quant</th><th>Risk</th><th>In one line</th></tr></thead>
+        <tbody>${picksFor(stocks, st, 5).map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
+          <td class="r">${quantCell(r.quant)}</td><td>${F.risk(r.risk_level, r.risk_score)}</td><td class="why">${F.esc(headlineOf(r))}</td></tr>`).join("")}</tbody>
+      </table></div>
+      <p class="small"><a href="${screenerHref(st)}">See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks →</a></p>`;
+
+    const up = stocks.filter((r) => r.change_1d > 0).length;
+    const days = [...new Set((s.alerts || []).map((a) => a.date))].sort().reverse();
+    const sigs = (s.alerts || []).filter((a) => a.type === "signal" && a.date === days[0]).length;
+    const moves = [...stocks].filter((r) => F.ok(r.change_1d)).sort((a, b) => b.change_1d - a.change_1d);
+
+    app.innerHTML = `
+      <div class="home">
+        <div class="home-main">
+          <section class="home-hero">
+            <h1>Growth stocks, graded and explained.</h1>
+            <p>${stocks.length} researched growth stocks, graded every weekday. Every grade shows its math.</p>
+            <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
+              <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Apple or NVDA" aria-label="Search stocks by ticker or company"
+                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
+              <ul class="search-list" id="home-search-list" role="listbox" aria-label="Matching stocks" hidden></ul>
+            </form>
+          </section>
+          ${myStocks(seen, mine)}
+          <section class="card" aria-labelledby="risk-h">
+            <h2 id="risk-h">Best rated for the risk you can take</h2>
+            <div class="risk-pick" role="group" aria-labelledby="risk-h">
+              ${RISK_ORDER.map((k) => `<button type="button" data-style="${k}" aria-pressed="${style === k}" title="${F.esc(Prefs.RISK[k].blurb)}">
+                <b>${Prefs.RISK[k].name}</b><span>${RISK_SHORT[k]}</span></button>`).join("")}
+            </div>
+            <div id="picks" aria-live="polite">${picksHtml(style)}</div>
+          </section>
+        </div>
+        <aside class="card home-today" aria-labelledby="today-h">
+          <h2 id="today-h">Today</h2>
+          <p class="card-sub">Market close on ${F.date(s.as_of)}</p>
+          ${s.benchmarks.slice(0, 2).map((b) => `<div class="today-row"><span>${F.esc(b.name)}</span><span>${F.delta(b.change_1d, 2)}</span></div>`).join("")}
+          <div class="today-row"><span>Stocks on the list that rose</span><span class="num">${up} of ${stocks.length}</span></div>
+          <div class="today-row"><span>Timing signals that changed</span><span class="num">${sigs}</span></div>
+          ${moves.length ? `<div class="today-row"><span>Biggest gain</span><span>${link(moves[0].ticker)} ${F.delta(moves[0].change_1d)}</span></div>
+            <div class="today-row"><span>Biggest drop</span><span>${link(moves[moves.length - 1].ticker)} ${F.delta(moves[moves.length - 1].change_1d)}</span></div>` : ""}
+          <p style="margin-top:12px"><a class="btn" href="#/market">See today's market</a></p>
+          <h3 style="margin-top:18px">New to investing?</h3>
+          <ul class="plain-links">
+            <li><a href="#/learn">Learn the basics in 10 minutes</a></li>
+            <li><a href="#/portfolio">Practise with pretend money</a></li>
+            <li><a href="#/method">How the grades work</a></li>
+          </ul>
+        </aside>
+      </div>`;
+
+    Search.init(() => Promise.resolve(stocks), { form: "home-search", input: "home-search-input", list: "home-search-list", prefix: "hs-", slash: false });
+    app.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => {
+      style = b.dataset.style;
+      Prefs.setRiskLevel(style);
+      app.querySelectorAll("[data-style]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.style === style));
+      document.getElementById("picks").innerHTML = picksHtml(style);
+      keyboardScroll();
+    }));
   }
 
   // ---------- screener ----------
@@ -288,9 +358,28 @@
   async function screener(params) {
     setNav("screener");
     const s = await summary();
+    // every filter lives in the address, so a screen can be bookmarked, shared or saved by name
+    const level = Prefs.riskLevel();
+    const fromLevel = !params.has("risk") && !!level && !!Prefs.RISK[level].filter;
     const state = {
-      q: params.get("q") || "", cat: params.get("cat") || "", msec: params.get("sector") || "", size: "", risk: params.get("risk") || "", signal: "", trend: "",
-      minQuant: "", watch: params.get("watch") === "1", sort: "quant", dir: -1,
+      q: params.get("q") || "", cat: params.get("cat") || "", msec: params.get("sector") || "", size: params.get("size") || "",
+      risk: params.has("risk") ? (params.get("risk") === "any" ? "" : params.get("risk")) : fromLevel ? Prefs.RISK[level].filter : "",
+      signal: params.get("signal") || "", trend: params.get("trend") || "", minQuant: params.get("quant") || "", watch: params.get("watch") === "1",
+      sort: params.get("sort") || "quant", dir: params.get("dir") === "1" ? 1 : -1,
+    };
+    const toQuery = () => {
+      const q = new URLSearchParams();
+      const put = (k, v) => { if (v) q.set(k, v); };
+      put("q", state.q); put("cat", state.cat); put("sector", state.msec); put("size", state.size);
+      q.set("risk", state.risk || "any");
+      put("signal", state.signal); put("trend", state.trend); put("quant", state.minQuant); if (state.watch) q.set("watch", "1");
+      if (state.sort !== "quant" || state.dir !== -1) { q.set("sort", state.sort); q.set("dir", String(state.dir)); }
+      return q.toString();
+    };
+    const savedChips = () => {
+      const list = Prefs.screens();
+      return `<span class="muted small">My screens:</span> ${list.length ? list.map((x) => `<a class="pill" href="#/screener?${F.esc(x.query)}">${F.esc(x.name)}</a>`).join(" ")
+        : '<span class="muted small">none yet. Set some filters, then save them.</span>'}`;
     };
     const opts = (vals) => vals.map((v) => `<option value="${F.esc(v)}">${F.esc(v)}</option>`).join("");
     const signals = [...new Set(s.stocks.map((r) => r.signal).filter(Boolean))];
@@ -298,6 +387,9 @@
       <h1>Stock screener</h1>
       <p class="muted">Filter and sort the full research list. Click a column to sort; ★ adds a stock to your watchlist (saved in this browser).</p>
       <div class="card">
+        <div class="saved-row" id="saved-row">${savedChips()}</div>
+        ${fromLevel ? `<p class="small level-note" id="level-note">Showing ${Prefs.RISK[level].filter === "Low" ? "low-risk" : "low- and medium-risk"} stocks because your risk level is <b>${Prefs.RISK[level].name}</b>.
+          <a href="#/settings">Change it</a> or pick "Any risk" below.</p>` : ""}
         <div class="filters">
           <label class="sr-only" for="f-q">Filter by ticker or company</label>
           <input type="search" id="f-q" placeholder="Ticker or company" value="${F.esc(state.q)}">
@@ -317,8 +409,16 @@
           <select id="f-quant"><option value="">Any quant score</option><option value="4">4.0+</option><option value="3.5">3.5+</option><option value="3">3.0+</option></select>
           <label><input type="checkbox" id="f-watch" ${state.watch ? "checked" : ""}> My watchlist only</label>
           <button type="button" class="btn small" id="f-reset">Reset</button>
+          <button type="button" class="btn small" id="f-save" aria-expanded="false" aria-controls="save-form">Save this screen</button>
           <span class="muted small" id="f-count" style="margin-left:auto" role="status"></span>
         </div>
+        <form class="save-form" id="save-form" hidden>
+          <label for="save-name">Name this screen</label>
+          <input id="save-name" maxlength="40" placeholder="For example: Cheap growth" required>
+          <button class="btn primary small" type="submit">Save</button>
+          <button class="btn small" type="button" id="save-cancel">Cancel</button>
+          <span class="small muted">Saved in this browser. Manage saved screens in <a href="#/settings">Settings</a>.</span>
+        </form>
         <div class="table-wrap" style="max-height:70vh"><table id="screen">
           <thead><tr>${SCREEN_COLS.map((c) => `<th class="${c.cls || ""} ${c.key ? "sortable" : ""}" data-key="${c.key || ""}" ${c.title ? `title="${c.title}"` : ""}>${c.key
             ? `<button type="button" class="sort"${c.title ? ` aria-label="${c.title}"` : ""}>${c.label}</button>` : c.label}${c.tip ? F.tip(c.tip) : ""}</th>`).join("")}</tr></thead>
@@ -326,9 +426,8 @@
       </div>
       <div class="compare-bar"><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
       <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Tap a column name to sort, or ? for what it means. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
-    document.getElementById("f-cat").value = state.cat;
-    document.getElementById("f-risk").value = state.risk;
-    document.getElementById("f-msec").value = state.msec;
+    for (const [id, v] of [["f-cat", state.cat], ["f-risk", state.risk], ["f-msec", state.msec], ["f-size", state.size], ["f-signal", state.signal], ["f-trend", state.trend], ["f-quant", state.minQuant]])
+      document.getElementById(id).value = v;
 
     const val = (r, key) => {
       if (key.startsWith("g_")) { const g = r.grades[key.slice(2)]; return g ? GRADE_ORDER.length - GRADE_ORDER.indexOf(g) : null; }
@@ -352,6 +451,8 @@
       document.querySelector("#screen tbody").innerHTML = rows.map((r) => stockRow(r, SCREEN_COLS)).join("")
         || `<tr><td colspan="${SCREEN_COLS.length}" class="muted">No stocks match these filters.</td></tr>`;
       document.getElementById("f-count").textContent = `${rows.length} of ${s.stocks.length} stocks`;
+      const want = "#/screener?" + toQuery();
+      if (location.hash !== want && /^#\/screener/.test(location.hash)) history.replaceState(null, "", want);
       if (document.getElementById("cmp-go")) cmpSync();
       document.querySelectorAll("#screen th").forEach((th) => {
         th.classList.toggle("sorted", th.dataset.key === state.sort);
@@ -364,7 +465,21 @@
     bind("f-q", "q", "input"); bind("f-cat", "cat"); bind("f-msec", "msec"); bind("f-size", "size"); bind("f-risk", "risk");
     bind("f-signal", "signal"); bind("f-trend", "trend"); bind("f-quant", "minQuant");
     bind("f-watch", "watch", "change", (e) => e.target.checked);
+    document.getElementById("f-risk").addEventListener("change", () => document.getElementById("level-note")?.remove());
     document.getElementById("f-reset").addEventListener("click", () => { location.hash = "#/screener?r=" + Date.now(); });
+    const saveForm = document.getElementById("save-form"), saveBtn = document.getElementById("f-save");
+    const showSave = (on) => { saveForm.hidden = !on; saveBtn.setAttribute("aria-expanded", on); if (on) document.getElementById("save-name").focus(); else saveBtn.focus(); };
+    saveBtn.addEventListener("click", () => showSave(saveForm.hidden));
+    document.getElementById("save-cancel").addEventListener("click", () => showSave(false));
+    saveForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = document.getElementById("save-name").value;
+      if (!Prefs.saveScreen(name, toQuery())) return;
+      document.getElementById("saved-row").innerHTML = savedChips();
+      document.getElementById("f-count").textContent = `Saved "${name.trim()}"`;
+      document.getElementById("save-name").value = "";
+      showSave(false);
+    });
     const cmpSync = () => {
       const b = document.getElementById("cmp-go");
       b.textContent = cmpSel.size >= 2 ? `Compare ${[...cmpSel].join(", ")}` : `Tick ${2 - cmpSel.size} more to compare`;
@@ -501,11 +616,16 @@
 
     const v = window.Verdict.fromStock(d);
     const peersNote = g.peer_group ? `Grades compare it with the ${g.peers - 1} other ${F.esc(g.peer_group)} stocks on the list.` : `Grades compare it with the rest of the list.`;
+    const style = Prefs.riskLevel();
+    const riskWarn = style && rk.level && !Prefs.riskFits(rk.level, style)
+      ? `<p class="verdict-warn"><span aria-hidden="true">⚠</span> This is a ${F.esc(rk.level.toLowerCase())}-risk stock, above the <b>${Prefs.RISK[style].name}</b> level you picked.
+          <a href="#/settings">Change your risk level</a></p>` : "";
     const verdictHtml = `
       <section class="verdict" aria-labelledby="verdict-h">
         <h2 class="sr-only" id="verdict-h">Summary</h2>
         <p class="verdict-head">${F.esc(v.headline)}</p>
         ${v.detail ? `<p class="verdict-detail">${F.esc(v.detail)}</p>` : ""}
+        ${riskWarn}
         <p class="verdict-note">${peersNote} A summary of the numbers below, not a recommendation.</p>
       </section>`;
 
@@ -700,6 +820,145 @@
       </div>`;
   }
 
+  // ---------- settings ----------
+  function settingsPage() {
+    setNav("settings");
+    const radios = (name, opts, cur) => opts.map(([v, label, note]) => `<label class="opt"><input type="radio" name="${name}" value="${v}" ${cur === v ? "checked" : ""}>
+      <span><b>${label}</b>${note ? `<span class="muted small">${note}</span>` : ""}</span></label>`).join("");
+    const theme = localStorage.getItem("stockscope.theme") || "";
+    const chart = localStorage.getItem("stockscope.chart.type") || "candles";
+    const mine = Prefs.describe(Object.fromEntries(Prefs.ownKeys().map((k) => [k, localStorage.getItem(k)])));
+    app.innerHTML = `
+      <h1>Settings</h1>
+      <p class="muted">Saved only in this browser. Nothing here is sent anywhere, and there's no account to sign in to.</p>
+      <div class="settings">
+        <section class="card" aria-labelledby="set-risk">
+          <h2 id="set-risk">My risk level</h2>
+          <p class="card-sub">Sets the picks on Home and the screener's starting filter, and adds a warning to stock pages riskier than your level.</p>
+          <fieldset><legend class="sr-only">Risk level</legend>
+            ${radios("risk", [["", "Not set", "Show every stock and no warnings."], ...["steady", "balanced", "aggressive"].map((k) => [k, Prefs.RISK[k].name, Prefs.RISK[k].blurb])], Prefs.riskLevel())}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-look">
+          <h2 id="set-look">Look</h2>
+          <fieldset><legend>Theme</legend>
+            ${radios("theme", [["", "Match my device"], ["light", "Light"], ["dark", "Dark"]], theme)}
+          </fieldset>
+          <fieldset><legend>Colors for gains and losses</legend>
+            ${radios("colors", [["standard", "Green and red", "The usual market colors."], ["cvd", "Blue and orange", "Easier to tell apart with red-green color blindness."]], Prefs.colorMode())}
+            <p class="small" id="color-sample">Example: ${F.delta(0.024)} &nbsp; ${F.delta(-0.018)}</p>
+          </fieldset>
+          <fieldset><legend>Price chart style</legend>
+            ${radios("chart", [["candles", "Candles", "Open, high, low and close for each day or week."], ["line", "Line", "Just the closing price. Simpler to read."]], chart)}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-screens">
+          <h2 id="set-screens">Saved screens</h2>
+          <div id="screens-list"></div>
+          <p class="small muted">To save a screen, set filters in the <a href="#/screener">screener</a> and choose "Save this screen".</p>
+        </section>
+
+        ${window.Stats && Stats.configured() ? `<section class="card" aria-labelledby="set-count">
+          <h2 id="set-count">Page-view counts</h2>
+          <p class="card-sub">StockScope counts page views with GoatCounter: no cookies and no personal details. <a href="#/about?s=privacy">More about privacy</a></p>
+          <p id="count-pref"></p>
+        </section>` : ""}
+
+        <section class="card" aria-labelledby="set-backup">
+          <h2 id="set-backup">Back up or move to another device</h2>
+          <p class="card-sub">Everything lives in this browser: ${F.esc(mine)}. Save it to a file, then restore that file in another browser or on your phone.</p>
+          <div class="row-actions">
+            <button type="button" class="btn primary" id="backup-save">Download a backup</button>
+            <label class="btn" for="backup-file">Restore from a backup</label>
+            <input type="file" id="backup-file" accept=".json,application/json" class="sr-only">
+          </div>
+          <div id="backup-confirm" class="confirm" hidden></div>
+          <p class="small" id="backup-status" role="status"></p>
+        </section>
+
+        <section class="card" aria-labelledby="set-clear">
+          <h2 id="set-clear">Start over</h2>
+          <p class="card-sub">Deletes your watchlist, paper portfolios, saved screens, checklists and settings from this browser.</p>
+          <button type="button" class="btn danger" id="clear-all">Delete my StockScope data</button>
+          <div id="clear-confirm" class="confirm" hidden>
+            <p><b>Delete everything StockScope saved in this browser?</b> This can't be undone. Download a backup first if you might want it back.</p>
+            <button type="button" class="btn danger" id="clear-yes">Yes, delete it</button> <button type="button" class="btn" id="clear-no">Cancel</button>
+          </div>
+        </section>
+      </div>`;
+
+    const on = (name, fn) => app.querySelectorAll(`input[name="${name}"]`).forEach((i) => i.addEventListener("change", () => fn(i.value)));
+    on("risk", (v) => Prefs.setRiskLevel(v));
+    on("theme", (v) => setTheme(v));
+    on("colors", (v) => Prefs.setColorMode(v));
+    on("chart", (v) => localStorage.setItem("stockscope.chart.type", v));
+
+    const drawScreens = () => {
+      const list = Prefs.screens();
+      document.getElementById("screens-list").innerHTML = list.length
+        ? `<ul class="mini-list">${list.map((x) => `<li><span><a href="#/screener?${F.esc(x.query)}">${F.esc(x.name)}</a></span>
+            <button type="button" class="btn small danger" data-del="${F.esc(x.name)}" aria-label="Delete saved screen ${F.esc(x.name)}">Delete</button></li>`).join("")}</ul>`
+        : '<p class="muted">No saved screens yet.</p>';
+    };
+    drawScreens();
+    document.getElementById("screens-list").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-del]"); if (!b) return;
+      Prefs.deleteScreen(b.dataset.del); drawScreens();
+      document.getElementById("set-screens").focus?.();
+    });
+
+    const pref = document.getElementById("count-pref");
+    if (pref) {
+      const show = () => {
+        pref.innerHTML = Stats.browserSaysNo() ? "Your browser is asking not to be tracked, so your visits aren't counted."
+          : Stats.active() ? 'Your visits are being counted. <button type="button" class="linkish" id="count-toggle" data-on="0">Stop counting my visits</button>'
+          : 'Your visits are not being counted. <button type="button" class="linkish" id="count-toggle" data-on="1">Count my visits again</button>';
+        document.getElementById("count-toggle")?.addEventListener("click", (e) => { Stats.setCounting(e.target.dataset.on === "1"); show(); });
+      };
+      show();
+    }
+
+    const status = document.getElementById("backup-status"), confirmBox = document.getElementById("backup-confirm");
+    document.getElementById("backup-save").addEventListener("click", () => {
+      const b = Prefs.backup();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(b, null, 1)], { type: "application/json" }));
+      const a = Object.assign(document.createElement("a"), { href: url, download: `stockscope-backup-${b.saved.slice(0, 10)}.json` });
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = "Backup downloaded. Keep the file somewhere you can reach from your other device.";
+    });
+    document.getElementById("backup-file").addEventListener("change", async (e) => {
+      const file = e.target.files[0]; e.target.value = "";
+      if (!file) return;
+      const r = Prefs.readBackup(await file.text());
+      if (!r.ok) { confirmBox.hidden = true; status.textContent = r.error; return; }
+      status.textContent = "";
+      confirmBox.hidden = false;
+      confirmBox.innerHTML = `<p><b>Restore this backup${r.saved ? ` from ${F.date(r.saved.slice(0, 10))}` : ""}?</b> It holds ${F.esc(r.summary)}.
+        It replaces what this browser has now: ${F.esc(mine)}.</p>
+        <button type="button" class="btn primary" id="restore-yes">Restore</button> <button type="button" class="btn" id="restore-no">Cancel</button>`;
+      document.getElementById("restore-yes").focus();
+      document.getElementById("restore-yes").addEventListener("click", () => {
+        Prefs.restore(r.data);
+        setTheme(localStorage.getItem("stockscope.theme") || "");
+        settingsPage();
+        document.getElementById("backup-status").textContent = "Restored. Your watchlist, portfolios and settings are back.";
+      });
+      document.getElementById("restore-no").addEventListener("click", () => { confirmBox.hidden = true; status.textContent = "Nothing was changed."; });
+    });
+
+    const clearBox = document.getElementById("clear-confirm");
+    document.getElementById("clear-all").addEventListener("click", () => { clearBox.hidden = false; document.getElementById("clear-no").focus(); });
+    document.getElementById("clear-no").addEventListener("click", () => { clearBox.hidden = true; document.getElementById("clear-all").focus(); });
+    document.getElementById("clear-yes").addEventListener("click", () => {
+      Prefs.clearAll(); setTheme("");
+      settingsPage();
+      document.getElementById("backup-status").textContent = "Deleted. StockScope is back to how a first-time visitor sees it.";
+    });
+  }
+
   // ---------- static pages ----------
   function learn(params) {
     setNav("learn"); app.innerHTML = window.LEARN_HTML;
@@ -709,6 +968,16 @@
   function method() { setNav("method"); app.innerHTML = window.METHOD_HTML; }
   function about(params) {
     setNav("about"); app.innerHTML = window.ABOUT_HTML();
+    const pref = document.getElementById("count-pref");
+    if (pref && window.Stats) {
+      const show = () => {
+        pref.innerHTML = Stats.browserSaysNo() ? "Your browser is asking not to be tracked, so your visits aren't counted."
+          : Stats.active() ? 'Your visits are being counted. <button type="button" class="linkish" id="count-toggle" data-on="0">Stop counting my visits</button>'
+          : 'Your visits are not being counted. <button type="button" class="linkish" id="count-toggle" data-on="1">Count my visits again</button>';
+        document.getElementById("count-toggle")?.addEventListener("click", (e) => { Stats.setCounting(e.target.dataset.on === "1"); show(); });
+      };
+      show();
+    }
     const id = params.get("s");
     if (id) setTimeout(() => document.getElementById(id)?.scrollIntoView(), 0);   // after the router scrolls to the top
   }
@@ -743,6 +1012,8 @@
       else if (parts[0] === "learn") learn(params);
       else if (parts[0] === "method") method();
       else if (parts[0] === "about") about(params);
+      else if (parts[0] === "market") await market();
+      else if (parts[0] === "settings") await settingsPage();
       else await home();
       window.scrollTo(0, 0);
       keyboardScroll();
