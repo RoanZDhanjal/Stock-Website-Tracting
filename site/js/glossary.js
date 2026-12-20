@@ -17,6 +17,7 @@
     rsi: ["RSI (Relative Strength Index)", "A 0-100 gauge of recent momentum. Above 70 is called \"overbought\" (it rose fast), below 30 \"oversold\" (it fell fast)."],
     sma: ["50-day and 200-day averages", "The average closing price over the last 50 or 200 trading days. A price above its 200-day average is a common sign of an uptrend."],
     golden: ["Golden cross / death cross", "A golden cross is when the 50-day average rises above the 200-day average, a sign the trend turned up. A death cross is the opposite."],
+    candles: ["Candlestick chart", "Each candle shows one day (or week): the thick body runs from the opening to the closing price, the thin wicks reach the high and low. Green means it closed higher than it opened, red lower. Bars at the bottom show how many shares traded."],
     stop: ["Stop-loss", "A price at which you plan to sell to limit a loss. Here it's sized to how much the stock normally swings, so ordinary wobbles don't trigger it."],
     volatility: ["Volatility", "How much the price typically swings, as a yearly figure. 50%/yr is a much bumpier ride than 20%/yr."],
     drawdown: ["Worst drop (max drawdown)", "The biggest fall from a high to a later low over the period. A -60% drop means $10,000 became $4,000 before recovering."],

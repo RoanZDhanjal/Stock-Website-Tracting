@@ -348,7 +348,8 @@ def next_earnings(ticker: str):
 
 def analyse_stock(row: dict, market: pd.Series) -> dict:
     t = row["ticker"]
-    prices = yfdata.fetch_prices(t, f"{BACKTEST_YEARS}y")
+    ohlc = yfdata.fetch_history(t, f"{BACKTEST_YEARS}y")
+    prices = ohlc["Close"]
     info = fetch_info(t)
     f = fundamentals_from_info(info, t)
     f.update(estimate_revisions(t))
@@ -418,11 +419,21 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
         "backtest_years": bt_years,
         "insiders": insiders,
         "next_earnings": next_earnings(t),
-        "history": {
-            "dates": [d.strftime("%Y-%m-%d") for d in five.index],
-            "close": [num(v, 2) for v in five.values],
-        },
+        "history": chart_history(ohlc.loc[five.index]),
         "sma_seed": [num(v, 2) for v in prices[prices.index < five.index[0]].values[-199:]],
+    }
+
+
+def chart_history(ohlc: pd.DataFrame) -> dict:
+    """Daily candles for the price chart: parallel lists, prices to the cent, volume in whole shares."""
+    vol = ohlc["Volume"].fillna(0)
+    return {
+        "dates": [d.strftime("%Y-%m-%d") for d in ohlc.index],
+        "open": [num(v, 2) for v in ohlc["Open"]],
+        "high": [num(v, 2) for v in ohlc["High"]],
+        "low": [num(v, 2) for v in ohlc["Low"]],
+        "close": [num(v, 2) for v in ohlc["Close"]],
+        "volume": [int(v) for v in vol],
     }
 
 

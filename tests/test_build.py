@@ -78,3 +78,16 @@ def test_short_interest_from_info():
                                         "sharesShortPriorMonth": 100, "dateShortInterest": 1795996800})
     assert s == {"short_pct_float": 0.2079, "short_ratio": 3.34, "short_change": 0.2, "short_date": "2026-11-30"}
     assert build.short_interest_from_info({})["short_pct_float"] is None
+
+
+def test_chart_history_keeps_daily_candles_and_volume():
+    import pandas as pd
+    from pipeline.build import chart_history
+
+    idx = pd.to_datetime(["2026-12-17", "2026-12-18"])
+    df = pd.DataFrame({"Open": [1.234, 2.0], "High": [1.5, 2.5], "Low": [1.0, 1.9], "Close": [1.4, 2.4],
+                       "Volume": [1000.0, float("nan")]}, index=idx)
+    h = chart_history(df)
+    assert h["dates"] == ["2026-12-17", "2026-12-18"]
+    assert h["open"] == [1.23, 2.0] and h["high"] == [1.5, 2.5] and h["low"] == [1.0, 1.9] and h["close"] == [1.4, 2.4]
+    assert h["volume"] == [1000, 0]          # whole shares; a missing volume becomes 0

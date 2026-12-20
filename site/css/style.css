@@ -422,3 +422,14 @@ table.wrap td { white-space: normal; }
 .verdict-head { font-size: 1.12rem; font-weight: 600; line-height: 1.4; }
 .verdict-detail { margin-top: 4px !important; }
 .verdict-note { margin-top: 8px !important; color: var(--text-2); font-size: .8rem; }
+
+/* ---------- interactive price chart (TradingView Lightweight Charts) ---------- */
+.pc-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 6px; }
+#pc-type { flex: none; }
+.pc-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: .8rem; font-variant-numeric: tabular-nums; color: var(--text); min-height: 2.6em; }
+.pc-legend i { font-style: normal; color: var(--text-2); }
+.pc-legend .k { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 4px; }
+.pc-legend .pc-date { font-weight: 600; }
+.pc-canvas { height: 440px; position: relative; }
+.pc-foot { margin: 6px 0 0; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+@media (max-width: 760px) { .pc-canvas { height: 360px; } .pc-top { flex-direction: column-reverse; } }
