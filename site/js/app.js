@@ -91,7 +91,7 @@
 
   // ---------- desktop "More" menu in the top bar ----------
   const navMoreBtn = document.getElementById("nav-more-btn"), navMore = document.getElementById("nav-more-menu");
-  const NAV_MORE_PAGES = new Set(["investors", "learn", "method", "about", "settings"]);
+  const NAV_MORE_PAGES = new Set(["compare", "investors", "learn", "method", "about", "settings"]);
   const closeNavMore = (focusBtn) => {
     if (navMore.hidden) return;
     navMore.hidden = true; navMoreBtn.setAttribute("aria-expanded", "false");
@@ -104,6 +104,9 @@
   document.addEventListener("click", (e) => { if (!e.target.closest(".nav-more")) closeNavMore(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNavMore(!navMore.hidden && navMore.contains(document.activeElement)); });
   navMore.addEventListener("click", (e) => { if (e.target.closest("a")) closeNavMore(false); });
+
+  // a page change (back button, a link elsewhere) closes both menus
+  window.addEventListener("hashchange", () => { closeMore(false); closeNavMore(false); });
 
   // "Skip to content" moves focus to the page itself, without changing the address
   document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); app.focus(); app.scrollIntoView(); });
@@ -145,7 +148,6 @@
     const s = await summary();
     const stocks = s.stocks;
     const by = (k, dir = -1) => [...stocks].filter((r) => F.ok(r[k])).sort((a, b) => dir * (a[k] - b[k]));
-    const top = stocks.filter((r) => F.ok(r.quant)).slice(0, 8);
     const gainers = by("change_1d").slice(0, 5), losers = by("change_1d", 1).slice(0, 5);
     const dips = stocks.filter((r) => r.signal === "BUY THE DIP");
     const insiders = stocks.filter((r) => r.insider_buys > 0).sort((a, b) => b.insider_buys - a.insider_buys);
@@ -179,28 +181,17 @@
           : '<p class="muted">No signal changes in the last week.</p>'}
       </div>
 
-      <div class="grid cols-3" style="margin-top:16px">
-        <div class="card span-2">
-          <h2>Top rated <a class="small" href="#/screener">See all →</a></h2>
-          <p class="card-sub">Highest overall quant score: value, growth, profitability, momentum, estimate revisions and safety, graded against the rest of the list.</p>
-          <div class="table-wrap"><table>
-            <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Quant ${F.tip("quant")}</th>${Object.values(FACTOR_NAMES).map((l) => `<th title="${l}">${l[0]}</th>`).join("")}<th>Signal</th></tr></thead>
-            <tbody>${top.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
-              <td class="r">${quantCell(r.quant)}</td>${Object.keys(FACTOR_NAMES).map((k) => `<td>${F.grade(r.grades[k])}</td>`).join("")}
-              <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
-          </table></div>
+      <div class="card" style="margin-top:16px">
+        <h2>Today's biggest moves</h2>
+        <div class="grid cols-2" style="gap:24px">
+          <div><p class="card-sub">Up</p><ul class="mini-list">${gainers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul></div>
+          <div><p class="card-sub">Down</p><ul class="mini-list">${losers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul></div>
         </div>
-        <div class="card">
-          <h2>Today's biggest moves</h2>
-          <p class="card-sub">Up</p>
-          <ul class="mini-list">${gainers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul>
-          <p class="card-sub" style="margin-top:12px">Down</p>
-          <ul class="mini-list">${losers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul>
-        </div>
+        <p class="small" style="margin-top:10px">Looking for the best-rated stocks? They're on <a href="#/">Home</a>, matched to your risk level.</p>
       </div>
 
       <div class="card" style="margin-top:16px">
-        <div class="chart-controls"><h2 style="margin:0">Heat map by category</h2>
+        <div class="chart-controls"><h2 style="margin:0">Heat map by sector</h2>
           <div class="seg" id="heat-range">${[["change_1d", "1 day"], ["change_5d", "1 week"], ["change_1m", "1 month"], ["change_ytd", "YTD"]]
             .map(([k, l], i) => `<button data-k="${k}" class="${i === 0 ? "on" : ""}">${l}</button>`).join("")}</div></div>
         <div class="heat-scale" id="heat-scale"></div>
@@ -220,7 +211,8 @@
       </div>`;
 
     const drawHeat = (key) => {
-      const groups = s.categories.map((c) => [c, stocks.filter((r) => r.category === c)]);
+      // the same five sectors as the Galaxy, Home and Settings
+      const groups = Galaxy.GROUPS.map((g, i) => [g[0], stocks.filter((r) => Galaxy.groupOf(r.category) === i)]).filter(([, rs]) => rs.length);
       const lim = key === "change_1d" ? 0.04 : key === "change_5d" ? 0.08 : key === "change_1m" ? 0.15 : 0.5;
       document.getElementById("heat").innerHTML = groups.map(([c, rs]) => {
         const avg = rs.reduce((a, r) => a + (r[key] || 0), 0) / (rs.length || 1);
@@ -273,7 +265,7 @@
       <h2 id="mine-h">My stocks <a class="small" href="#/screener?watch=1&risk=any">Open in screener →</a></h2>
       <p class="card-sub">${since ? `Changes since your last visit (${since} close).` : "Your watchlist. Next time, this shows what changed since your visit."}</p>
       <div class="table-wrap"><table>
-        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant</th><th>Signal</th></tr></thead>
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant ${F.tip("quant")}</th><th>Signal</th></tr></thead>
         <tbody>${mine.slice(0, 8).map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>${notes(r)}</td>
           <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
           <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
@@ -328,7 +320,7 @@
             <a class="gx-mini" href="#/galaxy" tabindex="-1" aria-hidden="true">${Galaxy.miniMap(stocks, style)}</a>
             <div>
               <h2 id="gx-teaser-h">See all ${stocks.length} stocks on one map</h2>
-              <p class="muted">Rating against risk. The ${best} strongest stocks for the least risk sit in the top-left corner. Tilt it into 3D or switch to a heat map.</p>
+              <p class="muted">Rating against risk. The ${best} strongest stocks with low or medium risk sit in the top-left corner. Tilt it into 3D or switch to a heat map.</p>
               <a class="btn primary" href="#/galaxy">Open the Galaxy</a>
             </div>
           </section>`,
@@ -409,7 +401,7 @@
   };
 
   const GX_INTRO = {
-    map: (n) => `All ${n} stocks on one map. Further right is riskier and higher up is better rated, so the strongest stocks for the least risk sit in the top-left corner. Bigger bubbles are bigger companies.`,
+    map: (n) => `All ${n} stocks on one map. Further right is riskier and higher up is better rated, so the strongest stocks with low or medium risk sit in the top-left corner. Bigger bubbles are bigger companies.`,
     "3d": (n) => `The same map tilted into 3D: revenue growth is the depth, so fast growers sit closer to you. Turn it to see which strong, steady stocks are also growing fastest.`,
     heat: (n) => `All ${n} stocks as tiles, grouped by sector. Bigger tiles are bigger companies; the color shows today's move or the rating.`,
   };
@@ -565,6 +557,11 @@
       signal: params.get("signal") || "", trend: params.get("trend") || "", minQuant: params.get("quant") || "", watch: params.get("watch") === "1",
       sort: params.get("sort") || "quant", dir: params.get("dir") === "1" ? 1 : -1,
     };
+    // an old link to a category that is a whole sector on its own picks that sector
+    if (state.cat && !state.cat.startsWith("g:")) {
+      const [g, cats] = Galaxy.GROUPS[Galaxy.groupOf(state.cat)];
+      if (cats.length === 1 && cats[0] === state.cat) state.cat = "g:" + g;
+    }
     const toQuery = () => {
       const q = new URLSearchParams();
       const put = (k, v) => { if (v) q.set(k, v); };
@@ -593,10 +590,13 @@
           <input type="search" id="f-q" placeholder="Ticker or company" value="${F.esc(state.q)}">
           <button type="button" class="btn small f-toggle" id="f-toggle" aria-expanded="false" aria-controls="filter-more">Filters</button>
           <div class="filter-more" id="filter-more">
-          <label class="sr-only" for="f-cat">Category</label>
-          <select id="f-cat"><option value="">All categories</option>${opts(s.categories)}</select>
+          <label class="sr-only" for="f-cat">Sector</label>
+          <select id="f-cat"><option value="">All sectors</option>${Galaxy.GROUPS.map(([g]) => {
+            const cats = s.categories.filter((c) => Galaxy.GROUPS[Galaxy.groupOf(c)][0] === g);
+            return `<optgroup label="${F.esc(g)}"><option value="g:${F.esc(g)}">All of ${F.esc(g)}</option>${cats.length > 1 ? opts(cats) : ""}</optgroup>`;
+          }).join("")}</select>
           <label class="sr-only" for="f-msec">Market sector</label>
-          <select id="f-msec" title="Standard market sector (as Yahoo Finance and the S&amp;P 500 classify it)"><option value="">All market sectors</option>${opts([...new Set(s.stocks.map((r) => r.market_sector).filter(Boolean))].sort())}</select>
+          <select id="f-msec" ${state.msec ? "" : "hidden"} title="Standard market sector (as Yahoo Finance and the S&amp;P 500 classify it)"><option value="">All market sectors</option>${opts([...new Set(s.stocks.map((r) => r.market_sector).filter(Boolean))].sort())}</select>
           <label class="sr-only" for="f-size">Company size</label>
           <select id="f-size"><option value="">Any size</option>${opts(["Mega", "Large", "Mid", "Small"])}</select>
           <label class="sr-only" for="f-risk">Risk level</label>
@@ -639,7 +639,7 @@
       const q = state.q.toLowerCase();
       let rows = s.stocks.filter((r) =>
         (!q || r.ticker.toLowerCase().includes(q) || r.company.toLowerCase().includes(q) || (r.sector || "").toLowerCase().includes(q)) &&
-        (!state.cat || r.category === state.cat) && (!state.msec || r.market_sector === state.msec) && (!state.size || r.size === state.size) &&
+        (!state.cat || (state.cat.startsWith("g:") ? Galaxy.GROUPS[Galaxy.groupOf(r.category)][0] === state.cat.slice(2) : r.category === state.cat)) && (!state.msec || r.market_sector === state.msec) && (!state.size || r.size === state.size) &&
         (!state.risk || state.risk.split("+").includes(r.risk_level)) && (!state.signal || r.signal === state.signal) &&
         (!state.trend || r.trend === state.trend) && (!state.minQuant || (r.quant || 0) >= +state.minQuant) &&
         (!state.watch || wl.has(r.ticker)));
@@ -1049,17 +1049,45 @@
     app.innerHTML = `
       <h1>Settings</h1>
       <p class="muted">Saved only in this browser. Nothing here is sent anywhere, and there's no account to sign in to.</p>
+      <nav class="set-jump" aria-label="Settings sections"><a href="#/settings?s=you">About you</a><a href="#/settings?s=look">Look and feel</a><a href="#/settings?s=home">Home and screens</a><a href="#/settings?s=data">Your data</a></nav>
+      <h2 class="set-group" id="set-you-group">About you</h2>
       <div class="settings">
         <section class="card" aria-labelledby="set-risk">
-          <h2 id="set-risk">My risk level</h2>
+          <h3 id="set-risk">My risk level</h3>
           <p class="card-sub">Sets the picks on Home and the screener's starting filter, and adds a warning to stock pages riskier than your level.</p>
           <fieldset><legend class="sr-only">Risk level</legend>
             ${radios("risk", [["", "Not set", "Show every stock and no warnings."], ...["steady", "balanced", "aggressive"].map((k) => [k, Prefs.RISK[k].name, Prefs.RISK[k].blurb])], Prefs.riskLevel())}
           </fieldset>
         </section>
 
+        <section class="card" aria-labelledby="set-level">
+          <h3 id="set-level">How much detail</h3>
+          <p class="card-sub">Changes what stock pages show; Pro also tightens tables and cards everywhere. Nothing is lost: switch back any time.</p>
+          <fieldset><legend class="sr-only">Detail level</legend>
+            ${radios("level", Object.entries(Prefs.LEVELS).map(([k, x]) => [k, x.name, x.note]), Prefs.level())}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-sectors">
+          <h3 id="set-sectors">Sectors you care about</h3>
+          <p class="card-sub">Home's picks and the Galaxy start with only these, and Alerts gets a "My sectors" filter. Tick none (or all) to see everything.</p>
+          <fieldset><legend class="sr-only">Sectors</legend>
+            ${Galaxy.GROUPS.map(([name, cats], i) => box("sector", i, name, cats.length > 1 ? cats.join(", ") : "", sectors.includes(i))).join("")}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-alerts">
+          <h3 id="set-alerts">Alerts I want</h3>
+          <p class="card-sub">Unticked types are left out of "For you", the count next to Alerts, and the alert feed's starting filter.</p>
+          <fieldset><legend class="sr-only">Alert types</legend>
+            ${Object.entries(Prefs.ALERT_CHOICES).map(([k, l]) => box("alert", k, l, "", Prefs.alertOn(k))).join("")}
+          </fieldset>
+        </section>
+      </div>
+      <h2 class="set-group" id="set-look-group">Look and feel</h2>
+      <div class="settings">
         <section class="card" aria-labelledby="set-look">
-          <h2 id="set-look">Look</h2>
+          <h3 id="set-look">Look</h3>
           <fieldset><legend>Style</legend>
             ${radios("look", Object.entries(Prefs.LOOKS).map(([k, x]) => [k, x.name, x.note]), Prefs.look())}
           </fieldset>
@@ -1085,16 +1113,17 @@
           </fieldset>
         </section>
 
-        <section class="card" aria-labelledby="set-level">
-          <h2 id="set-level">How much detail</h2>
-          <p class="card-sub">Changes what stock pages show; Pro also tightens tables and cards everywhere. Nothing is lost: switch back any time.</p>
-          <fieldset><legend class="sr-only">Detail level</legend>
-            ${radios("level", Object.entries(Prefs.LEVELS).map(([k, x]) => [k, x.name, x.note]), Prefs.level())}
+        <section class="card" aria-labelledby="set-privacy">
+          <h3 id="set-privacy">Privacy</h3>
+          <fieldset><legend class="sr-only">Privacy</legend>
+            ${box("privacy", "1", "Hide dollar amounts", "Blurs values, cash and share counts in the paper portfolio, for screenshots or using it in public. Percentages still show. Point at or tap a blurred amount to peek.", Prefs.privacy())}
           </fieldset>
         </section>
-
+      </div>
+      <h2 class="set-group" id="set-home-group">Home and screens</h2>
+      <div class="settings">
         <section class="card" aria-labelledby="set-home" id="home-settings">
-          <h2 id="set-home">Home and start page</h2>
+          <h3 id="set-home">Home and start page</h3>
           <p class="card-sub">Choose what Home shows and in what order. The Today panel sits beside the others on wide screens and below them on phones.</p>
           <ul class="home-order" id="home-order" aria-label="Home sections"></ul>
           <p class="small" id="home-order-status" role="status"></p>
@@ -1104,43 +1133,22 @@
           </fieldset>
         </section>
 
-        <section class="card" aria-labelledby="set-sectors">
-          <h2 id="set-sectors">Sectors you care about</h2>
-          <p class="card-sub">Home's picks and the Galaxy start with only these, and Alerts gets a "My sectors" filter. Tick none (or all) to see everything.</p>
-          <fieldset><legend class="sr-only">Sectors</legend>
-            ${Galaxy.GROUPS.map(([name, cats], i) => box("sector", i, name, cats.length > 1 ? cats.join(", ") : "", sectors.includes(i))).join("")}
-          </fieldset>
-        </section>
-
-        <section class="card" aria-labelledby="set-alerts">
-          <h2 id="set-alerts">Alerts I want</h2>
-          <p class="card-sub">Unticked types are left out of "For you", the count next to Alerts, and the alert feed's starting filter.</p>
-          <fieldset><legend class="sr-only">Alert types</legend>
-            ${Object.entries(Prefs.ALERT_CHOICES).map(([k, l]) => box("alert", k, l, "", Prefs.alertOn(k))).join("")}
-          </fieldset>
-        </section>
-
-        <section class="card" aria-labelledby="set-privacy">
-          <h2 id="set-privacy">Privacy</h2>
-          <fieldset><legend class="sr-only">Privacy</legend>
-            ${box("privacy", "1", "Hide dollar amounts", "Blurs values, cash and share counts in the paper portfolio, for screenshots or using it in public. Percentages still show. Point at or tap a blurred amount to peek.", Prefs.privacy())}
-          </fieldset>
-        </section>
-
         <section class="card" aria-labelledby="set-screens">
-          <h2 id="set-screens">Saved screens</h2>
+          <h3 id="set-screens">Saved screens</h3>
           <div id="screens-list"></div>
           <p class="small muted">To save a screen, set filters in the <a href="#/screener">screener</a> and choose "Save this screen".</p>
         </section>
-
+      </div>
+      <h2 class="set-group" id="set-data-group">Your data</h2>
+      <div class="settings">
         ${window.Stats && Stats.configured() ? `<section class="card" aria-labelledby="set-count">
-          <h2 id="set-count">Page-view counts</h2>
+          <h3 id="set-count">Page-view counts</h3>
           <p class="card-sub">StockScope counts page views with GoatCounter: no cookies and no personal details. <a href="#/about?s=privacy">More about privacy</a></p>
           <p id="count-pref"></p>
         </section>` : ""}
 
         <section class="card" aria-labelledby="set-backup">
-          <h2 id="set-backup">Back up or move to another device</h2>
+          <h3 id="set-backup">Back up or move to another device</h3>
           <p class="card-sub">Everything lives in this browser: ${F.esc(mine)}. Save it to a file, then restore that file in another browser or on your phone.</p>
           <div class="row-actions">
             <button type="button" class="btn primary" id="backup-save">Download a backup</button>
@@ -1152,7 +1160,7 @@
         </section>
 
         <section class="card" aria-labelledby="set-clear">
-          <h2 id="set-clear">Start over</h2>
+          <h3 id="set-clear">Start over</h3>
           <p class="card-sub">Deletes your watchlist, paper portfolios, saved screens, checklists and settings from this browser.</p>
           <button type="button" class="btn danger" id="clear-all">Delete my StockScope data</button>
           <div id="clear-confirm" class="confirm" hidden>
@@ -1204,7 +1212,7 @@
       Prefs.setHomeLayout(order, off);
     });
     const sec = params && params.get("s");   // #/settings?s=home, ?s=backup, ...: jump to that section (after the router scrolls to the top)
-    if (sec) setTimeout(() => document.getElementById(sec === "home" ? "home-settings" : "set-" + sec)?.scrollIntoView(), 0);
+    if (sec) setTimeout(() => document.getElementById(sec === "home" ? "home-settings" : document.getElementById(`set-${sec}-group`) ? `set-${sec}-group` : "set-" + sec)?.scrollIntoView(), 0);
     on("colors", (v) => Prefs.setColorMode(v));
     on("chart", (v) => localStorage.setItem("stockscope.chart.type", v));
 
