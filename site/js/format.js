@@ -22,7 +22,7 @@
 
   function money(v, digits = 2) {
     if (!ok(v)) return "—";
-    return "$" + v.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+    return (v < 0 ? "-$" : "$") + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits });
   }
 
   function compact(v, prefix = "$") {

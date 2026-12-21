@@ -60,18 +60,19 @@ def week(wk, tickers, summary=None):
 
 
 def test_merge_history_prefers_committed_and_skips_this_week():
-    live = week("2026-12-14", ["OLD"])
-    live["history"] = [{"week": "2026-12-07", "top": [{"ticker": "X"}]}]
-    committed = {"2026-12-14": week("2026-12-14", ["NEW"], "A take"), "2026-12-21": week("2026-12-21", ["NOW"])}
-    h = tf.merge_history(committed, live, "2026-12-21")
-    assert [x["week"] for x in h] == ["2026-12-14", "2026-12-07"]
+    live = week("2027-01-04", ["OLD"])
+    live["history"] = [{"week": "2026-12-28", "top": [{"ticker": "X"}]}, {"week": "2026-12-14", "top": [{"ticker": "TEST"}]}]
+    committed = {"2027-01-04": week("2027-01-04", ["NEW"], "A take"), "2027-01-11": week("2027-01-11", ["NOW"])}
+    h = tf.merge_history(committed, live, "2027-01-11")
+    assert [x["week"] for x in h] == ["2027-01-04", "2026-12-28"]   # before the page started is dropped
     assert h[0]["top"][0]["ticker"] == "NEW" and h[0]["summary"] == "A take" and h[0]["spy"] == 600.0
 
 
 def test_merge_history_carries_last_live_week_forward():
-    h = tf.merge_history({}, week("2026-12-14", ["A", "B"]), "2026-12-21")
-    assert h[0]["week"] == "2026-12-14" and [p["ticker"] for p in h[0]["top"]] == ["A", "B"]
-    assert tf.merge_history({}, week("2026-12-21", ["A"]), "2026-12-21") == []
+    h = tf.merge_history({}, week("2026-12-21", ["A", "B"]), "2026-12-28")
+    assert h[0]["week"] == "2026-12-21" and [p["ticker"] for p in h[0]["top"]] == ["A", "B"]
+    assert tf.merge_history({}, week("2026-12-28", ["A"]), "2026-12-28") == []
+    assert tf.merge_history({}, week("2026-12-14", ["A"]), "2026-12-21") == []
 
 
 def test_summarize_week_keeps_top_ten_ranked_only():

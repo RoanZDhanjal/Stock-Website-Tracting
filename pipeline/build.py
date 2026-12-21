@@ -666,7 +666,8 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
                       fh, separators=(",", ":"))
     if with_funds:
         try:   # the weekly fund ranking must never break the rest of the site
-            topfunds.build(OUT, datetime.strptime(as_of, "%Y-%m-%d").date(),
+            topfunds.build(OUT, datetime.now(timezone.utc).date(),   # the week is the calendar week, not the last close
+                          
                            {s["ticker"]: s["profile"]["name"] for s in ranked}, f"{SITE_URL}/data/topfunds.json")
         except Exception as e:
             print(f"Top funds skipped: {e}", file=sys.stderr)

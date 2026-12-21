@@ -107,3 +107,11 @@ test("export round-trips through the importer", () => {
   assert.equal(r.rows[0].note, 'a, "b"');
   assert.equal(I.readRows(I.TEMPLATE).rows.length, 5);
 });
+
+test("a Type column of ETF / Stock isn't read as buy / sell", () => {
+  const r = I.readRows("Symbol,Type,Quantity\nSPY,ETF,10\nMSFT,Stock,3\n");
+  assert.equal(r.rows.length, 2);
+  assert.deepEqual(r.rows.map((x) => x.side), ["buy", "buy"]);
+  const t = I.readRows("Symbol,Type,Quantity\nSPY,Buy,10\nSPY,Sell,4\n");
+  assert.deepEqual(t.rows.map((x) => x.side), ["buy", "sell"]);
+});

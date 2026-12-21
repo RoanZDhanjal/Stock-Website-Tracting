@@ -105,6 +105,9 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNavMore(!navMore.hidden && navMore.contains(document.activeElement)); });
   navMore.addEventListener("click", (e) => { if (e.target.closest("a")) closeNavMore(false); });
 
+  // "Skip to content" moves focus to the page itself, without changing the address
+  document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); app.focus(); app.scrollIntoView(); });
+
   // ---------- shared bits ----------
   const link = (t) => `<a class="tkr" href="#/stock/${encodeURIComponent(t)}">${F.esc(t)}</a>`;
   const quantCell = (q) => (F.ok(q) ? `<span class="num"><b>${q.toFixed(2)}</b></span>` : '<span class="muted">—</span>');
@@ -356,7 +359,7 @@
             <h1>Growth stocks, graded and explained.</h1>
             <p>${stocks.length} researched growth stocks, graded every weekday. Every grade shows its math.</p>
             <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
-              <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Apple or NVDA" aria-label="Search stocks by ticker or company"
+              <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Microsoft or NVDA" aria-label="Search stocks by ticker or company"
                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
               <ul class="search-list" id="home-search-list" role="listbox" aria-label="Matching stocks" hidden></ul>
             </form>
@@ -619,7 +622,7 @@
             ? `<button type="button" class="sort"${c.title ? ` aria-label="${c.title}"` : ""}>${c.label}</button>` : c.label}${c.tip ? F.tip(c.tip) : ""}</th>`).join("")}</tr></thead>
           <tbody></tbody></table></div>
       </div>
-      <div class="compare-bar"><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
+      <div class="compare-bar" hidden><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
       <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Tap a column name to sort, or ? for what it means. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
     for (const [id, v] of [["f-cat", state.cat], ["f-risk", state.risk], ["f-msec", state.msec], ["f-size", state.size], ["f-signal", state.signal], ["f-trend", state.trend], ["f-quant", state.minQuant]])
       document.getElementById(id).value = v;
@@ -680,6 +683,7 @@
       b.textContent = cmpSel.size >= 2 ? `Compare ${[...cmpSel].join(", ")}` : `Tick ${2 - cmpSel.size} more to compare`;
       b.href = `#/compare?t=${[...cmpSel].join(",")}`;
       b.classList.toggle("primary", cmpSel.size >= 2);
+      b.parentElement.hidden = cmpSel.size === 0;   // nothing ticked: don't cover the page with a hint
       document.querySelectorAll(".cmp-pick").forEach((c) => { c.disabled = !c.checked && cmpSel.size >= 4; });
     };
     document.querySelector("#screen tbody").addEventListener("change", (e) => {
@@ -725,7 +729,7 @@
     let d;
     try { d = await load(`data/stocks/${encodeURIComponent(ticker)}.json`); }
     catch {
-      app.innerHTML = `<h1>${F.esc(ticker)}</h1><p>This stock isn't on the research list yet. Add it to <code>data/watchlist.csv</code> and rebuild the data.</p><p><a href="#/screener">Back to the screener</a></p>`;
+      app.innerHTML = `<h1>${F.esc(ticker)}</h1><p>${F.esc(ticker)} isn't on StockScope's research list, so it has no page here. Search for another company, or browse every stock on the list in the screener.</p><p><a href="#/screener">Open the screener</a></p>`;
       return;
     }
     const q = d.quote, f = d.fundamentals, sh = d.sheet, sig = d.signals, rk = d.risk, g = d.grades;
@@ -998,7 +1002,7 @@
         <div class="card span-2">
           <h2>Funds tracked</h2>
           <div class="table-wrap"><table><thead><tr><th>Fund</th><th>Manager</th><th class="r">Portfolio</th><th class="r">Positions</th><th>Latest quarter</th></tr></thead>
-            <tbody>${funds.map((x) => `<tr><td><a href="#fund-${x.key}">${F.esc(x.name)}</a></td><td class="muted">${F.esc(x.who)}</td>
+            <tbody>${funds.map((x) => `<tr><td><a href="#/investors?fund=${x.key}">${F.esc(x.name)}</a></td><td class="muted">${F.esc(x.who)}</td>
               <td class="r num">${F.compact(x.total_value)}</td><td class="r num">${x.positions.toLocaleString()}</td>
               <td class="num">${F.date(x.period)} ${x.stale ? '<span class="pill" title="No new 13F in over 200 days">stale</span>' : ""}</td></tr>`).join("")}</tbody></table></div>
         </div>
@@ -1282,6 +1286,15 @@
   window.SS = { load, summary, link, starBtn };
 
   /** Tables that scroll sideways (mostly on phones) need to be reachable with the keyboard to scroll them. */
+  /** Long tables (on Method, Learn and About too) scroll inside their own box instead of widening the page. */
+  function wrapTables() {
+    app.querySelectorAll("table").forEach((t) => {
+      if (t.closest(".table-wrap")) return;
+      const w = document.createElement("div"); w.className = "table-wrap";
+      t.replaceWith(w); w.appendChild(t);
+    });
+  }
+
   function keyboardScroll() {
     app.querySelectorAll(".table-wrap").forEach((w) => {
       if (w.scrollWidth <= w.clientWidth + 1 || w.querySelector("a, button, input, select, [tabindex]")) return;
@@ -1297,7 +1310,8 @@
     const [path, query] = hash.split("?");
     const params = new URLSearchParams(query || "");
     const parts = path.split("/");
-    if (/^fund-/.test(hash)) return; // in-page anchor on the investors page
+    if (hash === "app") return;   // the "Skip to content" link (handled below); not a page
+    if (/^fund-/.test(hash)) { history.replaceState(null, "", "#/investors?fund=" + hash.slice(5)); return route(); }   // old fund links
     dropGalaxy();
     try {
       if (parts[0] === "stock" && parts[1]) await stock(decodeURIComponent(parts[1]).toUpperCase());
@@ -1315,7 +1329,12 @@
       else if (parts[0] === "settings") await settingsPage(params);
       else await home();
       window.scrollTo(0, 0);
+      if (parts[0] === "investors" && params.get("fund")) document.getElementById("fund-" + params.get("fund"))?.scrollIntoView();
+      wrapTables();
       keyboardScroll();
+      // each page gets its own tab title, so history and tabs can be told apart
+      const h1 = app.querySelector("h1");
+      document.title = parts[0] && h1 ? `${h1.textContent.trim()} · StockScope` : "StockScope - growth stock research";
       window.Alerts.badge();    // watchlist or portfolio may have changed
     } catch (err) {
       console.error(err);
