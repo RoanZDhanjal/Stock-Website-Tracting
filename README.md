@@ -21,7 +21,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
-| **Settings** | Saved in the browser only (`site/js/prefs.js`): risk level, theme, a **Style (Preview)** choice of four looks (Classic, Neon Terminal, Aurora, Clean Future), green/red or blue/orange colors for gains and losses (for red-green color blindness), chart style, saved screens, page-view opt-out, **backup to a file and restore** on another device, and delete everything |
+| **Settings** | Saved in the browser only (`site/js/prefs.js`): risk level, style (Aurora, the default, or Classic with its own light / dark / match-my-device theme), green/red or blue/orange colors for gains and losses (for red-green color blindness), chart style, saved screens, page-view opt-out, **backup to a file and restore** on another device, and delete everything |
 | **About** | Disclaimer (not investment advice), privacy (no accounts or cookies; data stays in the browser; optional GoatCounter page-view counts with an opt-out) and data sources |
 
 **On every page:** search with suggestions as you type (it forgives small typos; press `/` to jump to it). On phones the menu is a
@@ -29,9 +29,10 @@ bottom tab bar, and the site can be installed to the home screen like an app (`s
 visited it still opens offline with the last data it saw (`site/sw.js`). Pages are checked with axe-core for WCAG 2.1 AA in light
 mode, dark mode and on a phone.
 
-**Trying the looks:** add `?look=neon`, `?look=aurora`, `?look=clean` or `?look=classic` before the `#` in any address (for
-example `.../Stock-Website-Tracting/?look=aurora#/galaxy`). The choice is remembered in that browser and can be changed in
-Settings. Classic is the default. Each look is a block of CSS variables in `site/css/style.css` (`:root[data-look=...]`).
+**Look:** the site uses the Aurora look: deep indigo, a violet-to-cyan glow, glass panels and Space Grotesk headings. It is
+always dark. Visitors who prefer light pages can pick Classic in Settings, or open any address with `?look=classic` before
+the `#`. Aurora is a block of CSS variables in `site/css/style.css` (`:root[data-look="aurora"]`); `index.html` sets it on
+`<html>` so it shows from the first paint.
 
 ## Where it comes from
 
@@ -64,7 +65,7 @@ site/                    the static website (plain HTML/CSS/JS, no build step)
   js/galaxy.js           the 3D stock map (Galaxy page and the Home preview)
   vendor/                copied in so the site needs no outside servers: TradingView Lightweight Charts (Apache 2.0),
                          three.js 0.188 cut down to what the Galaxy uses (MIT, three/README.txt says how to rebuild it),
-                         Space Grotesk and JetBrains Mono fonts for the looks (OFL 1.1)
+                         the Space Grotesk font for Aurora's headings (OFL 1.1)
 tests/                   pytest; tests/js/ has Node tests for the browser code
 .github/workflows/       weekday data refresh + GitHub Pages deploy
 ```

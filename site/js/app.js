@@ -953,7 +953,7 @@
 
         <section class="card" aria-labelledby="set-look">
           <h2 id="set-look">Look</h2>
-          <fieldset><legend>Style <span class="pill">Preview</span></legend>
+          <fieldset><legend>Style</legend>
             ${radios("look", Object.entries(Prefs.LOOKS).map(([k, x]) => [k, x.name, x.note]), Prefs.look())}
           </fieldset>
           <fieldset ${Prefs.look() !== "classic" ? "hidden" : ""} id="theme-set"><legend>Theme</legend>

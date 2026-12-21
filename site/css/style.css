@@ -501,38 +501,16 @@ a.theme-toggle:hover { text-decoration: none; }
 }
 
 /* =====================================================================================================
-   LOOKS (preview): three alternative color directions, chosen in Settings or with ?look=neon|aurora|clean.
-   Each one fixes its own light or dark mode, so the dark-mode button is hidden while a look is on.
+   LOOKS: Aurora is the site's look (set on <html data-look="aurora"> in index.html). Classic, the older white-and-blue
+   look with its own light and dark modes, is the alternative in Settings (no data-look attribute). Aurora is always dark,
+   so the dark-mode button is hidden while it is on.
    ===================================================================================================== */
 @font-face { font-family: "Space Grotesk"; src: url("../vendor/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("../vendor/fonts/jetbrains-mono-latin-400-normal.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "JetBrains Mono"; src: url("../vendor/fonts/jetbrains-mono-latin-500-normal.woff2") format("woff2"); font-weight: 500 700; font-display: swap; }
 :root[data-look] #theme-toggle { display: none; }
 :root[data-look] { --font-head: "Space Grotesk", system-ui, sans-serif; }
 :root[data-look] h1 { letter-spacing: -.02em; }
 
-/* ---------- 1. Neon Terminal: a trading screen after dark. Phosphor lime for actions, mint and hot pink for the tape. ---------- */
-:root[data-look="neon"] {
-  color-scheme: dark;
-  --bg: #0A0B10; --surface: #12141C; --surface-2: #1A1D28; --border: #262A38; --grid: #1E2230;
-  --text: #E8ECF5; --text-2: #9AA3B8;
-  --accent: #C6FF3D; --accent-fill: #C6FF3D; --accent-soft: rgba(198, 255, 61, .10); --on-accent: #0A0B10;
-  --series-1: #22D3EE; --series-2: #C6FF3D; --series-3: #B48CFF; --series-4: #FFD23F; --series-7: #FF7AC6;
-  --up: #3DFFA8; --down: #FF4D6D; --good: #3DFFA8; --warning: #FFD23F; --serious: #FF9F5A; --critical: #FF4D6D; --on-status: #0A0B10;
-  --div-pos: #13B87A; --div-neg: #E63958; --div-mid: #23273A;
-  --shadow: none; --radius: 10px;
-  --font-num: "JetBrains Mono", ui-monospace, monospace;
-}
-:root[data-look="neon"] body { background-color: var(--bg); background-image: radial-gradient(rgba(198, 255, 61, .07) 1px, transparent 1.2px); background-size: 24px 24px; }
-:root[data-look="neon"] .topbar, :root[data-look="neon"] .tabbar { background: rgba(10, 11, 16, .86); backdrop-filter: blur(10px); }
-:root[data-look="neon"] .nav a.active { color: var(--accent); background: var(--accent-soft); }
-:root[data-look="neon"] .btn.primary { box-shadow: 0 0 0 1px rgba(198, 255, 61, .4), 0 0 22px rgba(198, 255, 61, .25); }
-:root[data-look="neon"] .brand svg rect { fill: var(--accent); }
-:root[data-look="neon"] .brand svg path { stroke: #0A0B10; }
-:root[data-look="neon"] .price, :root[data-look="neon"] .value, :root[data-look="neon"] .quant-num { font-family: var(--font-num); letter-spacing: -.02em; }
-:root[data-look="neon"] .home-hero h1 { font-weight: 700; }
-
-/* ---------- 2. Aurora: deep indigo with a violet-to-cyan glow behind glass panels. ---------- */
+/* ---------- Aurora: deep indigo with a violet-to-cyan glow behind glass panels. ---------- */
 :root[data-look="aurora"] {
   color-scheme: dark;
   --bg: #0B0820; --surface: rgba(22, 19, 43, .72); --surface-2: rgba(255, 255, 255, .06); --border: rgba(255, 255, 255, .10); --grid: rgba(255, 255, 255, .07);
@@ -557,36 +535,14 @@ a.theme-toggle:hover { text-decoration: none; }
 :root[data-look="aurora"] .home-hero h1 { background: linear-gradient(180deg, #FFFFFF 35%, #CDBFFF); -webkit-background-clip: text; background-clip: text; color: transparent; }
 :root[data-look="aurora"] .brand svg rect { fill: url(#brand-grad); }
 
-/* ---------- 3. Clean Future: bright and airy, lavender accent, bigger type and softer shapes. ---------- */
-:root[data-look="clean"] {
-  color-scheme: light;
-  --bg: #F5F7FB; --surface: #FFFFFF; --surface-2: #EEF1F8; --border: #E2E6F0; --grid: #ECEFF6;
-  --text: #14142B; --text-2: #5A5F7A;
-  --accent: #5443E0; --accent-fill: #5B4BF0; --accent-soft: #ECEAFE; --on-accent: #fff;
-  --series-1: #5B4BF0; --series-2: #F2994A; --series-3: #16B3A0; --series-4: #E8B400; --series-7: #D9468F;
-  --up: #0B7550; --down: #C9304A; --good: #16B37A; --warning: #F5B300; --serious: #F2884B; --critical: #E5484D;
-  --div-pos: #4F5BD5; --div-neg: #E0435F; --div-mid: #EEF0F6;
-  --shadow: 0 1px 2px rgba(20, 20, 43, .04), 0 6px 20px rgba(20, 20, 43, .06); --radius: 18px;
-  font-size: 16px;
-}
-:root[data-look="clean"] .card { border-color: transparent; }
-:root[data-look="clean"] .nav a.active { color: var(--accent); background: var(--accent-soft); }
-:root[data-look="clean"] .btn { border-radius: 999px; }
-:root[data-look="clean"] .home-hero h1 { font-size: 2.3rem; font-weight: 700; }
-@media (max-width: 760px) { :root[data-look="clean"] .home-hero h1 { font-size: 1.8rem; } }
-
-/* blue and orange for gains and losses, per look */
-:root[data-look="neon"][data-colors="cvd"] { --up: #5AB4FF; --down: #FF9A3D; --good: #5AB4FF; --critical: #FF9A3D; --div-pos: #2F86E0; --div-neg: #E07A1F; }
+/* blue and orange for gains and losses */
 :root[data-look="aurora"][data-colors="cvd"] { --up: #7CC4FF; --down: #FDA45C; --good: #7CC4FF; --critical: #FDA45C; --div-pos: #3B82F6; --div-neg: #E07A1F; }
-:root[data-look="clean"][data-colors="cvd"] { --up: #1B62BD; --down: #A94A00; --good: #2F7FE0; --critical: #B8500A; --div-pos: #2370CD; --div-neg: #D9620C; }
 
 /* galaxy colors by group: five fixed slots, stepped for light and dark surfaces */
 :root { --cat-1: #257de0; --cat-2: #f47230; --cat-3: #00b894; --cat-4: #f2a600; --cat-5: #ee7fac; }
 @media (prefers-color-scheme: dark) { :root:where(:not([data-theme="light"])) { --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; } }
 :root[data-theme="dark"] { --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #d28e05; --cat-5: #e24d8b; }
-:root[data-look="neon"] { --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #9887ef; --cat-5: #e24d8b; }
 :root[data-look="aurora"] { --cat-1: #338ced; --cat-2: #e76624; --cat-3: #00a888; --cat-4: #9887ef; --cat-5: #e24d8b; }
-:root[data-look="clean"] { --cat-1: #5B4BF0; --cat-2: #E07A35; --cat-3: #12A594; --cat-4: #C49300; --cat-5: #D9468F; }   /* orange and gold sit under 3:1, so each group is also named in the legend, tooltip and table */
 
 /* ---------- Galaxy (3D map) ---------- */
 .gx-intro { max-width: 75ch; }

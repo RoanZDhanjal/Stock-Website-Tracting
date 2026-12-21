@@ -30,25 +30,23 @@
   }
   const setColorMode = (m) => { set(KEYS.colors, m === "cvd" ? "cvd" : null); applyColors(); };
 
-  // ---------- look (preview of three color directions) ----------
+  // ---------- look: Aurora is the site's look, Classic the light-or-dark alternative ----------
+  // Only "classic" is ever stored; no value (or an old preview value such as "neon") means Aurora.
   const LOOKS = {
-    classic: { name: "Classic", note: "Today's look: white and blue, or dark gray with the dark-mode button.", bar: "" },
-    neon: { name: "Neon Terminal", note: "A trading screen after dark: near-black, lime, mint and hot pink.", bar: "#0A0B10" },
-    aurora: { name: "Aurora", note: "Deep indigo with a violet-to-cyan glow behind glass panels.", bar: "#0B0820" },
-    clean: { name: "Clean Future", note: "Bright and airy: lavender accent, bigger type, softer shapes.", bar: "#F5F7FB" },
+    aurora: { name: "Aurora", note: "Deep indigo with a violet-to-cyan glow behind glass panels. Always dark.", bar: "#0B0820" },
+    classic: { name: "Classic", note: "White and blue, or dark gray. Follows your device or your choice below.", bar: "" },
   };
-  const look = () => (LOOKS[get(KEYS.look)] ? get(KEYS.look) : "classic");
+  const look = () => (get(KEYS.look) === "classic" ? "classic" : "aurora");
+  const CLASSIC_BARS = { light: "#ffffff", dark: "#191919" };
   function applyLook(l = look()) {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
     if (l === "classic") delete root.dataset.look; else root.dataset.look = l;
-    const bar = LOOKS[l] && LOOKS[l].bar;
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
-      if (bar) { m.dataset.was = m.dataset.was || m.content; m.content = bar; }
-      else if (m.dataset.was) { m.content = m.dataset.was; delete m.dataset.was; }
+      m.content = l === "classic" ? CLASSIC_BARS[m.media.includes("dark") ? "dark" : "light"] : LOOKS[l].bar;
     });
   }
-  const setLook = (l) => { set(KEYS.look, LOOKS[l] && l !== "classic" ? l : null); applyLook(); };
+  const setLook = (l) => { set(KEYS.look, l === "classic" ? "classic" : null); applyLook(); };
 
   // ---------- saved screener views ----------
   const SCREEN_FIELDS = ["q", "cat", "sector", "size", "risk", "signal", "trend", "quant", "watch", "sort", "dir"];
@@ -139,10 +137,10 @@
   }
   function clearAll() { for (const k of ownKeys()) if (k !== KEEP) store.removeItem(k); applyColors(); applyLook(); }
 
-  // a preview link like https://…/?look=aurora#/ switches the look and remembers it
+  // a link like https://…/?look=classic#/ switches the look and remembers it
   if (typeof location !== "undefined") {
     const q = new URLSearchParams(location.search).get("look");
-    if (q && LOOKS[q]) set(KEYS.look, q === "classic" ? null : q);
+    if (q && LOOKS[q]) set(KEYS.look, q === "classic" ? "classic" : null);
   }
   applyColors();   // as early as possible, before the first paint of colored numbers
   applyLook();
