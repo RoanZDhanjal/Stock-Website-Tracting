@@ -75,7 +75,7 @@
 
   // ---------- phone menu: the "More" button in the bottom tab bar ----------
   const moreBtn = document.getElementById("more-btn"), moreMenu = document.getElementById("more-menu");
-  const MORE_PAGES = new Set(["market", "topfunds", "galaxy", "compare", "investors", "learn", "method", "about", "settings"]);
+  const MORE_PAGES = new Set(["market", "topfunds", "galaxy", "compare", "congress", "investors", "learn", "method", "about", "settings"]);
   const closeMore = (focusBtn) => {
     if (moreMenu.hidden) return;
     moreMenu.hidden = true; moreBtn.setAttribute("aria-expanded", "false");
@@ -231,7 +231,7 @@
       </div>`;
 
     const drawHeat = (key) => {
-      // the same five sectors as the Galaxy, Home and Settings
+      // the same sectors as the Galaxy, Home and Settings
       const groups = Galaxy.GROUPS.map((g, i) => [g[0], stocks.filter((r) => Galaxy.groupOf(r.category) === i)]).filter(([, rs]) => rs.length);
       const lim = key === "change_1d" ? 0.04 : key === "change_5d" ? 0.08 : key === "change_1m" ? 0.15 : 0.5;
       document.getElementById("heat").innerHTML = groups.map(([c, rs]) => {
@@ -959,8 +959,9 @@
         <div class="card"><h2>Analyst price targets ${F.tip("target")}</h2>${analystBar}${estimatesHtml}${shortHtml}</div>
       </div>
 
-      <div class="grid cols-3" style="margin-top:16px">
+      <div class="grid cols-2" style="margin-top:16px">
         <div class="card"><h2>Insider trades ${F.tip("insider")}</h2>${insiderHtml}</div>
+        <div class="card"><h2>Congress trades ${F.tip("congress")}</h2><div id="congress-card"><p class="muted small">Loading…</p></div></div>
         <div class="card adv"><h2>Famous funds holding it ${F.tip("f13")}</h2>${fundsHtml}</div>
         <div class="card">
           <h2>Before you buy: checklist</h2>
@@ -997,6 +998,8 @@
       document.querySelectorAll("#range button").forEach((x) => x.classList.toggle("on", x === b));
       draw(b.dataset.r);
     });
+
+    window.congressCard(document.getElementById("congress-card"), d.ticker);
 
     // checklist (per stock, saved locally)
     const items = ["I can explain in two sentences what the company does and how it makes money.",
@@ -1385,6 +1388,7 @@
       else if (parts[0] === "about") about(params);
       else if (parts[0] === "market") await market();
       else if (parts[0] === "topfunds") { setNav("topfunds"); await window.topFundsPage(app, params); }
+      else if (parts[0] === "congress") { setNav("congress"); await window.congressPage(app, params); }
       else if (parts[0] === "galaxy") await galaxyPage(params);
       else if (parts[0] === "settings") await settingsPage(params);
       else if (!parts[0] || parts[0] === "home") await home();

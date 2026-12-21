@@ -120,7 +120,8 @@ test("start page, sectors and alert choices", () => {
   P.setStartPage("market"); assert.equal(P.startPage(), "market");
   P.setStartPage("evil"); assert.equal(P.startPage(), "");
   P.setSectors([3, 0, 3, 9]); assert.deepEqual(P.sectors(), [0, 3]);
-  P.setSectors([0, 1, 2, 3, 4]); assert.deepEqual(P.sectors(), [], "all five is the same as none");
+  P.setSectors([5, 4]); assert.deepEqual(P.sectors(), [4, 5], "the sixth group (real estate & materials) can be picked");
+  P.setSectors([0, 1, 2, 3, 4, 5]); assert.deepEqual(P.sectors(), [], "all six is the same as none");
   P.setAlertOn("move", false); assert.equal(P.alertOn("move"), false); assert.equal(P.alertOn("signal"), true);
   P.setAlertOn("move", true); assert.equal(localStorage.getItem("stockscope.alerts.off"), null);
 });

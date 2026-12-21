@@ -6,13 +6,15 @@
    The full list is always in a table below for screen readers. */
 (function () {
   const GROUPS = [
-    ["AI & tech", ["AI chips & hardware", "AI cloud & data centers", "Big tech & software"]],
+    ["AI & tech", ["AI chips & hardware", "AI cloud & data centers", "Big tech & software", "Media & telecom"]],
     ["Oil & gas", ["Oil & gas producers", "Oilfield services", "Midstream & LNG"]],
-    ["Power & nuclear", ["Power, grid & industrials", "Nuclear & power producers"]],
+    ["Power & nuclear", ["Power, grid & industrials", "Nuclear & power producers", "Utilities"]],
     ["Healthcare", ["Healthcare"]],
-    ["Consumer & financials", ["Consumer, fintech & financials"]],
+    ["Consumer & financials", ["Consumer, fintech & financials", "Financials & payments", "Consumer staples"]],
+    ["Real estate & materials", ["Real estate (REITs)", "Metals & materials"]],   // added last so saved sector choices keep their numbers
   ];
-  const groupOf = (category) => { const i = GROUPS.findIndex(([, cats]) => cats.includes(category)); return i < 0 ? GROUPS.length - 1 : i; };
+  const OTHER = 4;   // a category the sheet invents goes with Consumer & financials
+  const groupOf = (category) => { const i = GROUPS.findIndex(([, cats]) => cats.includes(category)); return i < 0 ? OTHER : i; };
   const GROWTH_MIN = -0.25, GROWTH_MAX = 1.0;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -89,7 +91,7 @@
     const lum = bg.length === 6 ? [0, 2, 4].map((i) => parseInt(bg.slice(i, i + 2), 16) / 255).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0) : 1;
     const looksDark = lum < 0.3;   // dark page: brighter glow, additive light
     const calm = reducedMotion();
-    const colors = [1, 2, 3, 4, 5].map((i) => new THREE.Color(css(`--cat-${i}`) || "#888"));
+    const colors = GROUPS.map((_, k) => k + 1).map((i) => new THREE.Color(css(`--cat-${i}`) || "#888"));
     const lineColor = new THREE.Color(css("--text-2") || "#888");
     const accent = new THREE.Color(css("--accent") || "#4a9af0");
 

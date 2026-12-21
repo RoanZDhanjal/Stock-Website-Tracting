@@ -38,6 +38,7 @@
     short: ["Short interest", "The share of tradeable stock that investors have borrowed and sold, betting the price will fall. High short interest adds risk both ways."],
     cover: ["Days to cover", "Shares sold short divided by average daily trading. How many normal trading days it would take short sellers to buy back."],
     insider: ["Insider trades", "Buys and sales by a company's executives and directors, reported to the SEC within two business days. Buying with their own money is the stronger signal."],
+    congress: ["Congress trades", "Members of Congress must report trades over $1,000 within 45 days, as a dollar range. Many are made by a spouse or a family trust, and they're public weeks after the fact."],
     f13: ["13F filing", "A quarterly SEC report listing a large fund's US stock holdings. Filed up to 45 days after the quarter ends, so it shows what they held, not what they hold today."],
     backtest: ["Backtest", "Replaying a rule on past prices to see how it would have done. A rule that worked before can still fail in the future."],
     paper: ["Paper trading", "Practising with pretend money at real prices, so you can learn without risking savings."],

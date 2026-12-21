@@ -18,7 +18,9 @@ test("every category maps to a group, unknown ones to the last", () => {
   assert.equal(G.groupOf("Oilfield services"), 1);
   assert.equal(G.groupOf("Nuclear & power producers"), 2);
   assert.equal(G.groupOf("Healthcare"), 3);
-  assert.equal(G.groupOf("Something new"), G.GROUPS.length - 1);
+  assert.equal(G.groupOf("Utilities"), 2);
+  assert.equal(G.GROUPS[G.groupOf("Metals & materials")][0], "Real estate & materials");
+  assert.equal(G.GROUPS[G.groupOf("Something new")][0], "Consumer & financials");
 });
 
 test("layout fits the axes to the data and keeps every point inside the box", () => {
@@ -73,4 +75,10 @@ test("heat colors run from the neutral middle to each pole, with readable text",
   assert.equal(G.heatColor(1, neg, mid, pos).fill, "rgb(20,163,150)");
   assert.equal(G.heatColor(-5, neg, mid, pos).fill, "rgb(224,67,95)", "clamped past the pole");
   assert.equal(G.heatColor(0, neg, mid, pos).text, "#fff", "white on the dark middle");
+});
+
+test("every sector group has a saved-settings slot", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../site/js/prefs.js", import.meta.url), "utf8");
+  assert.equal(Number(/N_SECTORS = (\d+)/.exec(src)[1]), G.GROUPS.length);
 });

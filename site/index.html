@@ -51,6 +51,7 @@
         <button type="button" id="nav-more-btn" aria-expanded="false" aria-controls="nav-more-menu">More <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
         <div class="nav-more-menu" id="nav-more-menu" hidden>
           <a href="#/compare" data-nav="compare">Compare<small>Up to 4 stocks side by side</small></a>
+          <a href="#/congress" data-nav="congress">Congress trades<small>What members of Congress buy and sell</small></a>
           <a href="#/investors" data-nav="investors">Superinvestors<small>What famous funds own</small></a>
           <a href="#/learn" data-nav="learn">Learn<small>Investing basics</small></a>
           <a href="#/method" data-nav="method">Method<small>How every number is worked out</small></a>
@@ -80,6 +81,7 @@
       <a href="#/galaxy" data-nav="galaxy">Galaxy<small>Every stock on one map</small></a>
       <a href="#/topfunds" data-nav="topfunds">Top funds<small>ETFs whose companies should grow most</small></a>
       <a href="#/compare" data-nav="compare">Compare<small>Up to 4 stocks side by side</small></a>
+      <a href="#/congress" data-nav="congress">Congress trades<small>What members of Congress buy and sell</small></a>
       <a href="#/investors" data-nav="investors">Superinvestors<small>What famous funds own</small></a>
       <a href="#/learn" data-nav="learn">Learn<small>Investing basics</small></a>
       <a href="#/method" data-nav="method">Method<small>How every number is worked out</small></a>
@@ -96,7 +98,7 @@
     <div class="wrap">
       <p><strong>Educational tool, not financial advice.</strong> Scores and signals describe past prices and
         reported fundamentals; they can't predict future returns. A low-cost S&amp;P 500 index fund is the benchmark to beat.</p>
-      <p class="muted" id="footer-meta">Data: Yahoo Finance (via yfinance) and SEC EDGAR 13F filings.</p>
+      <p class="muted" id="footer-meta">Data: Yahoo Finance (via yfinance), SEC EDGAR 13F filings and Congress's trade disclosures.</p>
       <p class="small"><a href="#/about">About</a> · <a href="#/settings">Settings</a> · <a href="#/about?s=disclaimer">Disclaimer</a> · <a href="#/about?s=privacy">Privacy</a> · <a href="#/method">Method</a></p>
     </div>
   </footer>
@@ -117,6 +119,7 @@
   <script src="js/compare.js"></script>
   <script src="js/alerts.js"></script>
   <script src="js/topfunds.js"></script>
+  <script src="js/congress.js"></script>
   <script src="js/app.js"></script>
   <script>if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js");</script>
 </body>

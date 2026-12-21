@@ -4,8 +4,10 @@
     python -m pipeline.build --no-sheet      # use data/watchlist.csv instead of the sheet
     python -m pipeline.build --only NVDA AMD # quick test on a few tickers
     python -m pipeline.build --no-funds      # skip SEC 13F downloads
+    python -m pipeline.build --no-congress   # skip the Congress trades (pipeline/congress.py)
 
-Writes site/data/summary.json, site/data/stocks/<TICKER>.json and site/data/funds.json.
+Writes site/data/summary.json, site/data/stocks/<TICKER>.json and site/data/funds.json, and (through
+pipeline/congress.py) site/data/congress.json.
 Data: Yahoo Finance (via yfinance) and SEC EDGAR. Educational, not financial advice.
 """
 
@@ -26,7 +28,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import alerts, ratings, sheet, topfunds
+from . import alerts, congress, ratings, sheet, topfunds
 from .stock_risk import data as yfdata
 from .stock_risk import investors, metrics, timing
 from .stock_risk.scoring import TOLERANCE, Fundamentals, score
@@ -580,7 +582,7 @@ def alert_feed(stocks: list[dict], days: int = FEED_DAYS) -> list[dict]:
 
 
 def build(only: list[str] | None = None, with_funds: bool = True, workers: int = 4, with_extra: bool = True,
-          use_sheet: bool = True) -> int:
+          use_sheet: bool = True, with_congress: bool = False) -> int:
     rows, list_source = load_research_list(use_sheet)
     if only:
         wanted = {t.upper() for t in only}
@@ -671,6 +673,11 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
                            {s["ticker"]: s["profile"]["name"] for s in ranked}, f"{SITE_URL}/data/topfunds.json")
         except Exception as e:
             print(f"Top funds skipped: {e}", file=sys.stderr)
+    if with_congress:
+        try:   # nor must the Congress trades
+            congress.build(extra_names=[(s["profile"]["name"], s["ticker"]) for s in ranked if s["profile"].get("name")])
+        except Exception as e:
+            print(f"Congress trades skipped: {e}", file=sys.stderr)
     print(f"Done: {len(stocks)} stocks, {len(errors)} skipped, {len(extra)} extra tickers "
           f"({len(extra_errors)} skipped), data as of {as_of}.")
     return 0 if stocks else 1
@@ -682,10 +689,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-funds", action="store_true", help="skip SEC 13F fund downloads")
     ap.add_argument("--no-extra", action="store_true", help="skip the extra price-only tickers")
     ap.add_argument("--no-sheet", action="store_true", help="use data/watchlist.csv instead of the Google Sheet")
+    ap.add_argument("--no-congress", action="store_true", help="skip the Congress trades")
     ap.add_argument("--workers", type=int, default=4)
     args = ap.parse_args(argv)
     return build(args.only, not args.no_funds, args.workers, with_extra=not (args.no_extra or args.only),
-                 use_sheet=not args.no_sheet)
+                 use_sheet=not args.no_sheet, with_congress=not (args.no_congress or args.only))
 
 
 if __name__ == "__main__":

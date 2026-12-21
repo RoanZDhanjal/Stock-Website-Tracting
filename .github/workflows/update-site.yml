@@ -26,9 +26,11 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: pip install -r requirements.txt pytest
+      - name: Install PDF and OCR tools (to read Congress's trade filings)
+        run: sudo apt-get update -q && sudo apt-get install -y -q poppler-utils tesseract-ocr
       - run: python -m pytest -q
       - run: node --test tests/js/*.test.mjs
-      - name: Build data (Yahoo Finance + SEC 13F)
+      - name: Build data (Yahoo Finance + SEC 13F + Congress trades)
         env:
           # The SEC asks automated tools to identify themselves. Set this repository
           # variable to "Your Name your@email.com" (Settings > Secrets and variables > Actions > Variables).
