@@ -305,7 +305,7 @@
 
   // ---------- shared for the flat views ----------
   const QUAD = { risk: 6, quant: 3.5 };   // the corners split at the High-risk line and "Above average" quant
-  const CORNERS = [["Strong, lower risk", 0, 0], ["Strong, high risk", 1, 0], ["Weaker, lower risk", 0, 1], ["Weaker, high risk", 1, 1]];
+  const CORNERS = [["Strong, low or medium risk", 0, 0], ["Strong, high risk", 1, 0], ["Weaker, low or medium risk", 0, 1], ["Weaker, high risk", 1, 1]];
   const corner = (r) => (r.quant >= QUAD.quant ? 0 : 2) + (r.risk_score > QUAD.risk ? 1 : 0);
   const fits = (r, style) => typeof window === "undefined" || !window.Prefs || Prefs.riskFits(r.risk_level, style);
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

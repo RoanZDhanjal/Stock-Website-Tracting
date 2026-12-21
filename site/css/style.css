@@ -779,3 +779,13 @@ a.theme-toggle:hover { text-decoration: none; }
   .filter-more.open { display: flex; }
   .filters > input[type="search"] { flex: 1; min-width: 0; }
 }
+/* menu items: the page name (the same as everywhere else), then what it's for */
+.nav-more-menu a, .more-menu a { display: flex; flex-direction: column; gap: 1px; }
+.nav-more-menu small, .more-menu small { color: var(--text-2); font-weight: 400; font-size: .78rem; }
+.nav-more-menu a.active small, .more-menu a.active small { color: inherit; }
+.more-menu { max-height: calc(100vh - 150px); overflow-y: auto; }
+.set-jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.set-jump a { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; text-decoration: none; color: var(--text); font-size: .9rem; }
+.set-jump a:hover { background: var(--surface-2); }
+h2.set-group { margin: 28px 0 12px; font-size: 1.15rem; scroll-margin-top: 80px; }
+.settings h3 { margin-top: 0; }

@@ -57,6 +57,8 @@
 
   const SHORT = { "BUY / HOLD": "Buy / hold", "BUY THE DIP": "Buy the dip", "HOLD - DON'T CHASE": "Don't chase",
     "WAIT": "Wait", "WAIT - BREAKING DOWN": "Breaking down", "AVOID / REDUCE": "Avoid" };
+  const LONG = { "BUY / HOLD": "Buy or hold", "BUY THE DIP": "Buy the dip", "HOLD - DON'T CHASE": "Hold, don't chase",
+    "WAIT": "Wait", "WAIT - BREAKING DOWN": "Wait, it's breaking down", "AVOID / REDUCE": "Avoid or reduce" };
   function signal(action, short = false) {
     if (!action) return '<span class="muted">—</span>';
     let s = "warning", icon = "–";
@@ -64,7 +66,7 @@
     else if (action.startsWith("AVOID")) { s = "critical"; icon = "↓"; }
     else if (action.startsWith("HOLD")) { s = "serious"; icon = "="; }
     else if (action.includes("BREAKING")) { s = "serious"; icon = "↘"; }
-    const text = short ? (SHORT[action] || action) : action;
+    const text = short ? (SHORT[action] || action) : (LONG[action] || action);
     return `<span class="status s-${s}" title="${esc(action)}"><span class="icon" aria-hidden="true">${icon}</span>${esc(text)}</span>`;
   }
 
