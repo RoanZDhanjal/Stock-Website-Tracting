@@ -82,3 +82,16 @@ test("backup round trip, and bad files are refused", () => {
   const sneaky = P.readBackup(JSON.stringify({ ...b, data: { "stockscope.risk": "balanced", "other.key": "x", "stockscope.n": 5 } }));
   assert.deepEqual(sneaky.data, { "stockscope.risk": "balanced" }, "foreign keys and non-text values are dropped");
 });
+
+test("Aurora is the default look; only Classic is stored", () => {
+  assert.equal(P.look(), "aurora");
+  P.setLook("classic");
+  assert.equal(P.look(), "classic");
+  assert.equal(localStorage.getItem("stockscope.look"), "classic");
+  P.setLook("aurora");
+  assert.equal(P.look(), "aurora");
+  assert.equal(localStorage.getItem("stockscope.look"), null);
+  localStorage.setItem("stockscope.look", "neon");   // an old preview choice falls back to Aurora
+  assert.equal(P.look(), "aurora");
+  localStorage.removeItem("stockscope.look");
+});

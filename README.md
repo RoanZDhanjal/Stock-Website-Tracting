@@ -12,6 +12,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | --- | --- |
 | **Home** | One line about the site, a search box, three risk buttons (Steady = low risk, Balanced = low and medium, Aggressive = all) and the top picks for the chosen level, each with its one-line summary. Visitors with starred stocks also see "My stocks", with price, signal and quant changes since their last visit. A "Today" panel beside them gives the index moves, how many stocks rose, signal changes and the biggest gain and drop, with a link to the Market page |
 | **Market** | S&P 500 / Nasdaq / Dow / Russell tiles, the latest signal changes, top-rated stocks, today's biggest moves, a category heat map (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
+| **Galaxy** | Every stock as a sphere in an interactive 3D map (three.js, `site/js/galaxy.js`): left to right is the risk score, bottom to top the quant score, back to front revenue growth; size is company size and color its group. Drag or use the arrow keys to turn it, scroll, pinch or `+`/`-` to zoom, hover or tap a sphere for its numbers and click to open it. Groups can be switched off, stocks outside your risk level fade, and watchlist stocks get a ring. Without WebGL a flat chart takes its place; every stock is also in a table below it. A small spinning preview sits on Home |
 | **Screener** | Every stock on the research list, filter by category, market sector, size, risk, signal, trend, quant score, or your watchlist; sort any column. Filters live in the address, so a screen can be bookmarked or shared, and **Save this screen** keeps it under a name. The risk filter starts at the visitor's risk level |
 | **Stock page** | A plain-English summary at the top (strengths and weaknesses from the grades, then risk, trend and signal; `site/js/verdict.js`); an interactive price chart (TradingView Lightweight Charts, `site/js/pricechart.js`): daily candles up to 1 year and weekly candles for 3 and 5 years, or a simple line, with 50/200-day averages, volume, the stop-loss line, insider buys marked, a readout that follows your cursor or finger, and drag/pinch to scroll and zoom; quant rating with a 6-factor radar (value, growth, profitability, momentum, estimate revisions, safety), graded against same-sector stocks when the list has 8 or more; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets, whether earnings estimates are being raised or cut, and short interest; insider trades; famous funds holding it; a pre-buy checklist |
 | **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 55-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
@@ -20,13 +21,18 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
-| **Settings** | Saved in the browser only (`site/js/prefs.js`): risk level, theme, green/red or blue/orange colors for gains and losses (for red-green color blindness), chart style, saved screens, page-view opt-out, **backup to a file and restore** on another device, and delete everything |
+| **Settings** | Saved in the browser only (`site/js/prefs.js`): risk level, style (Aurora, the default, or Classic with its own light / dark / match-my-device theme), green/red or blue/orange colors for gains and losses (for red-green color blindness), chart style, saved screens, page-view opt-out, **backup to a file and restore** on another device, and delete everything |
 | **About** | Disclaimer (not investment advice), privacy (no accounts or cookies; data stays in the browser; optional GoatCounter page-view counts with an opt-out) and data sources |
 
 **On every page:** search with suggestions as you type (it forgives small typos; press `/` to jump to it). On phones the menu is a
 bottom tab bar, and the site can be installed to the home screen like an app (`site/manifest.webmanifest`, `site/icons/`); once
 visited it still opens offline with the last data it saw (`site/sw.js`). Pages are checked with axe-core for WCAG 2.1 AA in light
 mode, dark mode and on a phone.
+
+**Look:** the site uses the Aurora look: deep indigo, a violet-to-cyan glow, glass panels and Space Grotesk headings. It is
+always dark. Visitors who prefer light pages can pick Classic in Settings, or open any address with `?look=classic` before
+the `#`. Aurora is a block of CSS variables in `site/css/style.css` (`:root[data-look="aurora"]`); `index.html` sets it on
+`<html>` so it shows from the first paint.
 
 ## Where it comes from
 
@@ -56,7 +62,10 @@ site/                    the static website (plain HTML/CSS/JS, no build step)
   js/importer.js         reads CSV / pasted cells / Google Sheets links for the paper portfolio
   js/pricechart.js       the interactive stock price chart
   js/prefs.js            visitor settings: risk level, colors, saved screens, backup / restore
-  vendor/                TradingView Lightweight Charts (Apache 2.0), copied in so the site needs no outside servers
+  js/galaxy.js           the 3D stock map (Galaxy page and the Home preview)
+  vendor/                copied in so the site needs no outside servers: TradingView Lightweight Charts (Apache 2.0),
+                         three.js 0.188 cut down to what the Galaxy uses (MIT, three/README.txt says how to rebuild it),
+                         the Space Grotesk font for Aurora's headings (OFL 1.1)
 tests/                   pytest; tests/js/ has Node tests for the browser code
 .github/workflows/       weekday data refresh + GitHub Pages deploy
 ```

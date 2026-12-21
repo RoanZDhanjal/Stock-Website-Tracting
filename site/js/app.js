@@ -46,7 +46,7 @@
   const themeBtn = document.getElementById("theme-toggle");
   const savedTheme = localStorage.getItem("stockscope.theme");
   const barColor = (t) => document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
-    if (t) m.content = t === "dark" ? "#191919" : "#ffffff";
+    if (t && !document.documentElement.dataset.look) m.content = t === "dark" ? "#191919" : "#ffffff";   // a look sets its own bar color
   });
   if (savedTheme) { document.documentElement.dataset.theme = savedTheme; barColor(savedTheme); }
   /** "light", "dark", or "" to follow the device. */
@@ -54,7 +54,7 @@
     if (t) { document.documentElement.dataset.theme = t; localStorage.setItem("stockscope.theme", t); barColor(t); }
     else {
       delete document.documentElement.dataset.theme; localStorage.removeItem("stockscope.theme");
-      document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = m.media.includes("dark") ? "#191919" : "#ffffff"; });
+      if (!document.documentElement.dataset.look) document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.content = m.media.includes("dark") ? "#191919" : "#ffffff"; });
     }
   }
   themeBtn.addEventListener("click", () => {
@@ -74,7 +74,7 @@
 
   // ---------- phone menu: the "More" button in the bottom tab bar ----------
   const moreBtn = document.getElementById("more-btn"), moreMenu = document.getElementById("more-menu");
-  const MORE_PAGES = new Set(["market", "compare", "investors", "learn", "method", "about", "settings"]);
+  const MORE_PAGES = new Set(["market", "galaxy", "compare", "investors", "learn", "method", "about", "settings"]);
   const closeMore = (focusBtn) => {
     if (moreMenu.hidden) return;
     moreMenu.hidden = true; moreBtn.setAttribute("aria-expanded", "false");
@@ -303,6 +303,14 @@
             </div>
             <div id="picks" aria-live="polite">${picksHtml(style)}</div>
           </section>
+          <section class="card gx-teaser" aria-labelledby="gx-teaser-h">
+            <a class="gx-mini" id="gx-mini" href="#/galaxy" tabindex="-1" aria-hidden="true"></a>
+            <div>
+              <h2 id="gx-teaser-h">See all ${stocks.length} stocks in 3D</h2>
+              <p class="muted">Risk, rating and growth on three axes, so the strongest stocks for the risk stand out as a cluster. Turn it, zoom in and tap any sphere.</p>
+              <a class="btn primary" href="#/galaxy">Open the Galaxy</a>
+            </div>
+          </section>
         </div>
         <aside class="card home-today" aria-labelledby="today-h">
           <h2 id="today-h">Today</h2>
@@ -322,6 +330,19 @@
         </aside>
       </div>`;
 
+    // the 3D preview loads only once it scrolls into view, and never without WebGL
+    const mini = document.getElementById("gx-mini");
+    if (!Galaxy.webglOK()) mini.remove();
+    else {
+      const io = new IntersectionObserver(async ([en]) => {
+        if (!en.isIntersecting) return;
+        io.disconnect();
+        try { const h = await Galaxy.mount(mini, stocks, { mini: true, style, watch: wl, onPick: () => { location.hash = "#/galaxy"; } }); if (h) { dropGalaxy(); gx = h; } }
+        catch { mini.remove(); }
+      }, { rootMargin: "100px" });
+      io.observe(mini);
+    }
+
     Search.init(() => Promise.resolve(stocks), { form: "home-search", input: "home-search-input", list: "home-search-list", prefix: "hs-", slash: false });
     app.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => {
       style = b.dataset.style;
@@ -330,6 +351,96 @@
       document.getElementById("picks").innerHTML = picksHtml(style);
       keyboardScroll();
     }));
+  }
+
+  // ---------- galaxy (3D map) ----------
+  let gx = null;   // the live 3D view, disposed whenever the page changes
+  const dropGalaxy = () => { if (gx) { gx.dispose(); gx = null; } };
+
+  function gxTip(p) {
+    const r = p.r, g = r.revenue_growth;
+    return `<b>${F.esc(r.ticker)}</b> ${F.esc(r.company)}
+      <span class="gx-tip-grp"><i style="background:var(--cat-${p.group + 1})"></i>${F.esc(Galaxy.GROUPS[p.group][0])}</span>
+      <dl><div><dt>Risk</dt><dd>${F.risk(r.risk_level, r.risk_score)}</dd></div>
+        <div><dt>Quant</dt><dd class="num">${F.ok(r.quant) ? r.quant.toFixed(2) : "—"}</dd></div>
+        <div><dt>Revenue growth</dt><dd>${F.ok(g) ? F.delta(g, 0) : '<span class="muted">not reported</span>'}${p.clipped ? ' <span class="muted small">(off the scale, shown at the edge)</span>' : ""}</dd></div>
+        <div><dt>Company size</dt><dd class="num">${F.compact(r.market_cap)}</dd></div></dl>
+      <a href="#/stock/${encodeURIComponent(r.ticker)}">Open ${F.esc(r.ticker)}'s page</a>`;
+  }
+
+  async function galaxyPage() {
+    setNav("galaxy");
+    const s = await summary();
+    const stocks = s.stocks, style = Prefs.riskLevel(), wl = watchlist.get();
+    const { pts, skipped } = Galaxy.layout(stocks);
+    const hidden = new Set();
+    app.innerHTML = `
+      <h1>Galaxy</h1>
+      <p class="muted gx-intro">All ${pts.length} stocks as spheres in 3D. Further right is riskier, higher up is better rated, and closer to you is faster revenue growth.
+        Bigger spheres are bigger companies. The best ratings for the least risk sit up high on the left.</p>
+      <div class="card gx-card">
+        <div class="gx-bar">
+          <div class="gx-groups" role="group" aria-label="Show or hide groups">
+            ${Galaxy.GROUPS.map(([name], i) => `<button type="button" class="gx-grp" data-g="${i}" aria-pressed="true"><i style="background:var(--cat-${i + 1})"></i>${F.esc(name)}</button>`).join("")}
+          </div>
+          <button type="button" class="btn small" id="gx-reset">Reset view</button>
+        </div>
+        <p class="small muted gx-note">${style ? `Stocks outside your <b>${Prefs.RISK[style].name}</b> risk level are faded. <a href="#/settings">Change it</a>.` : `Pick a risk level on <a href="#/">Home</a> or in <a href="#/settings">Settings</a> to fade the stocks that don't fit.`}
+          ${wl.size ? " Rings mark your watchlist." : ""}</p>
+        <div class="gx-stage" id="gx-stage" tabindex="0" role="group" aria-roledescription="3D map"
+          aria-label="3D map of the stocks. Arrow keys turn it, plus and minus zoom, 0 resets the view. The table below lists every stock.">
+          <div class="gx-loading" id="gx-loading">Loading the 3D map…</div>
+          <div class="gx-tip" id="gx-tip" hidden></div>
+        </div>
+        <p class="small muted gx-hint">Drag to turn it, scroll or pinch to zoom, and point at a sphere for its numbers. Click one to open its page; on a phone, tap once for the numbers.</p>
+      </div>
+      <details class="card gx-table">
+        <summary>Every stock as a table</summary>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Stock</th><th>Group</th><th class="r">Risk</th><th class="r">Quant</th><th class="r">Revenue growth</th><th class="r">Company size</th></tr></thead>
+          <tbody>${[...pts].sort((a, b) => b.r.quant - a.r.quant).map((p) => `<tr><td>${link(p.r.ticker)} <span class="co">${F.esc(p.r.company)}</span></td>
+            <td class="small">${F.esc(Galaxy.GROUPS[p.group][0])}</td><td class="r">${F.risk(p.r.risk_level, p.r.risk_score)}</td>
+            <td class="r num">${p.r.quant.toFixed(2)}</td><td class="r">${F.ok(p.r.revenue_growth) ? F.delta(p.r.revenue_growth, 0) : "—"}</td>
+            <td class="r num">${F.compact(p.r.market_cap)}</td></tr>`).join("")}</tbody>
+        </table></div>
+        ${skipped.length ? `<p class="small muted">Not shown (missing a risk or quant score): ${F.esc(skipped.join(", "))}.</p>` : ""}
+      </details>`;
+
+    const stage = document.getElementById("gx-stage"), tip = document.getElementById("gx-tip");
+    const showTip = (p, at) => {
+      if (!p) { tip.hidden = true; return; }
+      tip.innerHTML = gxTip(p); tip.hidden = false;
+      const w = stage.clientWidth, x = Math.min(Math.max(at.x + 14, 8), w - tip.offsetWidth - 8);
+      const y = at.y + 14 + tip.offsetHeight > stage.clientHeight ? at.y - tip.offsetHeight - 14 : at.y + 14;
+      tip.style.transform = `translate(${x}px, ${Math.max(8, y)}px)`;
+    };
+    const rel = (e) => { const b = stage.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+    let pinned = null;
+    try {
+      gx = await Galaxy.mount(stage, stocks, {
+        style, watch: wl, keyTarget: stage,
+        onHover: (p, e) => { if (pinned) return; showTip(p, p ? rel(e) : null); },
+        onPick: (p, e) => {
+          if (p && e.pointerType === "mouse") { location.hash = `#/stock/${encodeURIComponent(p.r.ticker)}`; return; }
+          pinned = p; showTip(p, p ? gx.project(p) : null);
+        },
+      });
+    } catch (err) { console.warn(err); gx = null; }
+    if (!document.getElementById("gx-stage")) { dropGalaxy(); return; }   // the visitor left while it loaded
+    document.getElementById("gx-loading").remove();
+    if (!gx) {
+      stage.classList.add("flat"); stage.removeAttribute("tabindex"); stage.removeAttribute("aria-roledescription");
+      stage.insertAdjacentHTML("afterbegin", `<p class="small muted">This browser can't show 3D, so here's a flat view: risk across, quant up.</p>${Galaxy.flat(stocks, style)}`);
+      document.querySelector(".gx-hint").remove(); document.getElementById("gx-reset").remove();
+    }
+    document.getElementById("gx-reset")?.addEventListener("click", () => { gx && gx.resetView(); pinned = null; showTip(null); });
+    document.querySelector(".gx-groups").addEventListener("click", (e) => {
+      const b = e.target.closest(".gx-grp"); if (!b) return;
+      const g = +b.dataset.g, on = b.getAttribute("aria-pressed") !== "true";
+      b.setAttribute("aria-pressed", on); on ? hidden.delete(g) : hidden.add(g);
+      gx && gx.setHidden(hidden);
+      stage.querySelectorAll(".gx-flat circle").forEach((c, i) => { c.style.display = hidden.has(pts[i].group) ? "none" : ""; });
+    });
   }
 
   // ---------- screener ----------
@@ -842,7 +953,10 @@
 
         <section class="card" aria-labelledby="set-look">
           <h2 id="set-look">Look</h2>
-          <fieldset><legend>Theme</legend>
+          <fieldset><legend>Style</legend>
+            ${radios("look", Object.entries(Prefs.LOOKS).map(([k, x]) => [k, x.name, x.note]), Prefs.look())}
+          </fieldset>
+          <fieldset ${Prefs.look() !== "classic" ? "hidden" : ""} id="theme-set"><legend>Theme</legend>
             ${radios("theme", [["", "Match my device"], ["light", "Light"], ["dark", "Dark"]], theme)}
           </fieldset>
           <fieldset><legend>Colors for gains and losses</legend>
@@ -892,6 +1006,7 @@
     const on = (name, fn) => app.querySelectorAll(`input[name="${name}"]`).forEach((i) => i.addEventListener("change", () => fn(i.value)));
     on("risk", (v) => Prefs.setRiskLevel(v));
     on("theme", (v) => setTheme(v));
+    on("look", (v) => { Prefs.setLook(v); if (v === "classic") setTheme(localStorage.getItem("stockscope.theme") || ""); document.getElementById("theme-set").hidden = v !== "classic"; });
     on("colors", (v) => Prefs.setColorMode(v));
     on("chart", (v) => localStorage.setItem("stockscope.chart.type", v));
 
@@ -1002,6 +1117,7 @@
     const params = new URLSearchParams(query || "");
     const parts = path.split("/");
     if (/^fund-/.test(hash)) return; // in-page anchor on the investors page
+    dropGalaxy();
     try {
       if (parts[0] === "stock" && parts[1]) await stock(decodeURIComponent(parts[1]).toUpperCase());
       else if (parts[0] === "screener") await screener(params);
@@ -1013,6 +1129,7 @@
       else if (parts[0] === "method") method();
       else if (parts[0] === "about") about(params);
       else if (parts[0] === "market") await market();
+      else if (parts[0] === "galaxy") await galaxyPage();
       else if (parts[0] === "settings") await settingsPage();
       else await home();
       window.scrollTo(0, 0);

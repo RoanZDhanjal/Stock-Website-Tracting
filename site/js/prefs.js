@@ -3,7 +3,7 @@
    everything StockScope keeps here. No accounts and nothing sent anywhere. */
 (function () {
   const P = "stockscope.";
-  const KEYS = { risk: P + "risk", colors: P + "colors", screens: P + "screens", seen: P + "seen" };
+  const KEYS = { risk: P + "risk", colors: P + "colors", screens: P + "screens", seen: P + "seen", look: P + "look" };
   const store = typeof localStorage !== "undefined" ? localStorage : null;
   const get = (k) => { try { return store ? store.getItem(k) : null; } catch { return null; } };
   const set = (k, v) => { try { v === null || v === undefined ? store.removeItem(k) : store.setItem(k, v); } catch { /* storage full or blocked */ } };
@@ -29,6 +29,24 @@
     else delete document.documentElement.dataset.colors;
   }
   const setColorMode = (m) => { set(KEYS.colors, m === "cvd" ? "cvd" : null); applyColors(); };
+
+  // ---------- look: Aurora is the site's look, Classic the light-or-dark alternative ----------
+  // Only "classic" is ever stored; no value (or an old preview value such as "neon") means Aurora.
+  const LOOKS = {
+    aurora: { name: "Aurora", note: "Deep indigo with a violet-to-cyan glow behind glass panels. Always dark.", bar: "#0B0820" },
+    classic: { name: "Classic", note: "White and blue, or dark gray. Follows your device or your choice below.", bar: "" },
+  };
+  const look = () => (get(KEYS.look) === "classic" ? "classic" : "aurora");
+  const CLASSIC_BARS = { light: "#ffffff", dark: "#191919" };
+  function applyLook(l = look()) {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (l === "classic") delete root.dataset.look; else root.dataset.look = l;
+    document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+      m.content = l === "classic" ? CLASSIC_BARS[m.media.includes("dark") ? "dark" : "light"] : LOOKS[l].bar;
+    });
+  }
+  const setLook = (l) => { set(KEYS.look, l === "classic" ? "classic" : null); applyLook(); };
 
   // ---------- saved screener views ----------
   const SCREEN_FIELDS = ["q", "cat", "sector", "size", "risk", "signal", "trend", "quant", "watch", "sort", "dir"];
@@ -115,13 +133,19 @@
   function restore(data) {
     for (const k of ownKeys()) if (k !== KEEP) store.removeItem(k);
     for (const [k, v] of Object.entries(data)) if (OWN(k)) set(k, v);
-    applyColors();
+    applyColors(); applyLook();
   }
-  function clearAll() { for (const k of ownKeys()) if (k !== KEEP) store.removeItem(k); applyColors(); }
+  function clearAll() { for (const k of ownKeys()) if (k !== KEEP) store.removeItem(k); applyColors(); applyLook(); }
 
+  // a link like https://…/?look=classic#/ switches the look and remembers it
+  if (typeof location !== "undefined") {
+    const q = new URLSearchParams(location.search).get("look");
+    if (q && LOOKS[q]) set(KEYS.look, q === "classic" ? "classic" : null);
+  }
   applyColors();   // as early as possible, before the first paint of colored numbers
+  applyLook();
 
-  const API = { RISK, riskLevel, setRiskLevel, riskFits, colorMode, setColorMode, applyColors, screens, saveScreen, deleteScreen, cleanQuery,
+  const API = { LOOKS, look, setLook, applyLook, RISK, riskLevel, setRiskLevel, riskFits, colorMode, setColorMode, applyColors, screens, saveScreen, deleteScreen, cleanQuery,
     SCREEN_FIELDS, rollSeen, changeOf, noteVisit, backup, readBackup, describe, restore, clearAll, ownKeys };
   if (typeof window !== "undefined") window.Prefs = API;
   if (typeof module !== "undefined") module.exports = API;
