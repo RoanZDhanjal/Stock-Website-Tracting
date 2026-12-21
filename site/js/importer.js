@@ -138,6 +138,12 @@
     const get = (r, k) => (cols[k] === undefined ? "" : r[cols[k]] ?? "");
     const out = [], issues = [];
     const body = rows.slice(header + 1);
+    // a column called "Type" in a brokerage holdings file means ETF / Stock, not Buy / Sell: if none of its
+    // values reads as a buy or a sell, it isn't the trade side, so every row is a holding to buy
+    if (cols.side !== undefined) {
+      const vals = body.map((r) => String(r[cols.side] ?? "").trim()).filter(Boolean);
+      if (vals.length && vals.every((v) => parseSide(v) === null)) delete cols.side;
+    }
     if (body.length > MAX_ROWS) return { error: `That's ${body.length} rows; the limit is ${MAX_ROWS}.` };
     body.forEach((r, i) => {
       const line = header + i + 2;          // 1-based, counting the header

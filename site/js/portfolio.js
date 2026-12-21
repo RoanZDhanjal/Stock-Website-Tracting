@@ -21,6 +21,13 @@
     } catch { /* fall through */ }
     return { active: null, portfolios: [] };
   }
+  // another tab saved: redraw from what it saved, so this tab's next trade can't write over it
+  if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
+    if (e.key !== KEY || !/^#\/portfolio/.test(location.hash)) return;
+    const app = document.getElementById("app");
+    if (app) window.portfolioPage(app, new URLSearchParams());
+  });
+
   function saveState(s) {
     try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
   }
@@ -69,7 +76,7 @@
         if (amount > st.cash + 0.005) { st.error = `Not enough cash on ${t.date} to buy ${F.money(amount)} of ${t.ticker} (cash ${F.money(st.cash)}).`; break; }
         st.cash -= amount; st.shadow -= amount;
         h.shares += t.shares; h.cost += amount; h.spy += amount / t.spy_price;
-        h.stop = t.stop ?? h.stop; h.target = t.target ?? null;
+        h.stop = t.stop ?? h.stop; h.target = t.target ?? h.target;   // adding to a position keeps its sell target
       } else {
         if (t.shares > h.shares + EPS) { st.error = `On ${t.date} you only held ${F.num(h.shares, 4)} shares of ${t.ticker}.`; break; }
         const f = Math.min(1, t.shares / h.shares);
@@ -151,6 +158,10 @@
         if (shares > have + EPS) { skip(`Sells ${F.num(shares, 4)} ${r.ticker} but only ${F.num(have, 4)} held on ${c.date}`); continue; }
       }
       if (!(shares > 0)) { skip("No shares or amount"); continue; }
+      // importing the same file twice shouldn't double every trade
+      if ((opts.existing || []).some((e) => e.date === c.date && e.ticker === r.ticker && e.side === r.side && Math.abs(e.shares - shares) < 1e-6)) {
+        skip("Already in this portfolio (same day, stock and number of shares)"); continue;
+      }
       const level = (x, dir) => (x ? (x.pct ? price * (1 + dir * x.value) : x.value) : null);
       held[r.ticker] = have + (r.side === "buy" ? shares : -shares);
       txns.push({ id: uid(), seq: seq++, date: c.date, ticker: r.ticker, side: r.side, shares, price, spy_price: sp.price,
@@ -275,9 +286,9 @@
         <a class="btn small" href="#/portfolio?import=add">Import</a>
         <button class="btn small" id="pf-rename">Rename</button>
         <button class="btn small danger" id="pf-delete">Delete</button>
-        <button class="btn small" id="pf-privacy" aria-pressed="${!!(window.Prefs && Prefs.privacy())}">Hide amounts</button>
+        <button class="btn small" id="pf-privacy" aria-pressed="${!!(window.Prefs && Prefs.privacy())}">${window.Prefs && Prefs.privacy() ? "Show amounts" : "Hide amounts"}</button>
       </div>
-      ${flash ? `<p class="notice">${flash}</p>` : ""}
+      ${flash ? `<p class="notice pf-flash">${flash}</p>` : ""}
       ${p.source ? `<p class="linked small"><span class="status s-good"><span class="icon" aria-hidden="true">↻</span></span>
         Linked to a Google Sheet${p.source.tab ? ` (tab "${F.esc(p.source.tab)}")` : ""}. Refreshes when you open this page${p.source.synced ? `; last read ${F.esc(new Date(p.source.synced).toLocaleString())}` : ""}${p.source.skipped ? `, ${p.source.skipped} row${p.source.skipped === 1 ? "" : "s"} skipped` : ""}.
         <button class="btn small" id="pf-sync">Refresh now</button> <a href="${F.esc(p.source.url)}" target="_blank" rel="noopener noreferrer">Open sheet</a>
@@ -369,7 +380,7 @@
       </div>`;
     flash = "";
 
-    const rerender = (msg) => { flash = msg || ""; window.portfolioPage(app, new URLSearchParams()); };
+    const rerender = (msg) => { flash = msg || ""; window.portfolioPage(app, new URLSearchParams()); window.Alerts?.badge(); };
     const commit = (mutate, okMsg) => {
       const before = JSON.stringify(state);
       mutate();
@@ -394,7 +405,7 @@
     });
     document.getElementById("pf-privacy")?.addEventListener("click", (e) => {
       const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
-      Prefs.setPrivacy(on); e.currentTarget.setAttribute("aria-pressed", on);
+      Prefs.setPrivacy(on); e.currentTarget.setAttribute("aria-pressed", on); e.currentTarget.textContent = on ? "Show amounts" : "Hide amounts";
     });
     const del = document.getElementById("pf-delete");
     del.addEventListener("click", () => {
@@ -695,7 +706,7 @@
           ${skipped.length ? `<span class="down">${skipped.length} row${skipped.length === 1 ? "" : "s"} skipped.</span>` : ""}
           ${target ? "" : `Starting cash: <b>${F.money(cash)}</b>${$("im-cashmode").value === "auto" ? " (just enough)" : ""}.`}</p>
         ${err ? `<p class="preview error">${F.esc(err)}${target ? ` "${F.esc(target.name)}" started with ${F.money(target.start_cash)}.` : " Choose \"Just enough for the buys\" or a larger amount."}</p>` : ""}
-        ${built.txns.length ? `<div class="table-wrap" style="max-height:340px"><table><thead><tr><th>Date</th><th>Ticker</th><th>Type</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th class="r">Stop</th><th class="r">Target</th></tr></thead>
+        ${built.txns.length ? `<div class="table-wrap im-rows" style="max-height:340px"><table><thead><tr><th>Date</th><th>Ticker</th><th>Type</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th class="r">Stop</th><th class="r">Target</th></tr></thead>
           <tbody>${built.txns.map((t) => `<tr><td class="num">${F.date(t.date)}</td><td>${tickerCell(t.ticker, meta)}</td>
             <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span></td>
             <td class="r num">${F.num(t.shares, 4)}</td><td class="r num">${F.money(t.price)}</td><td class="r num">${F.money(t.shares * t.price)}</td>

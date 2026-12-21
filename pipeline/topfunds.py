@@ -31,6 +31,7 @@ WEEKS = ROOT / "data" / "fund_weeks"
 CAP = (-0.5, 1.0)
 MIN_ASSETS, MAX_FEE, MIN_COVER, MIN_FORECASTS = 1e9, 0.01, 0.20, 3
 KEEP_WEEKS = 26
+FIRST_WEEK = "2026-12-21"   # the page started this week; anything earlier was a test ranking
 
 
 def clamp(v, lo, hi):
@@ -97,9 +98,9 @@ def merge_history(committed: dict[str, dict], live: dict | None, this_week: str)
     """Earlier weeks, newest first: committed files win over the copy carried forward from the live site."""
     by_week: dict[str, dict] = {}
     for h in (live or {}).get("history", []) or []:
-        if h.get("week") and h["week"] < this_week:
+        if h.get("week") and FIRST_WEEK <= h["week"] < this_week:
             by_week[h["week"]] = h
-    if live and live.get("week") and live["week"] < this_week and live.get("ranked"):
+    if live and live.get("week") and FIRST_WEEK <= live["week"] < this_week and live.get("ranked"):
         by_week[live["week"]] = summarize_week(live)
     for wk, doc in committed.items():
         if wk < this_week:
