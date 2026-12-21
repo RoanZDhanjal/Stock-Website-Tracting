@@ -124,3 +124,11 @@ test("start page, sectors and alert choices", () => {
   P.setAlertOn("move", false); assert.equal(P.alertOn("move"), false); assert.equal(P.alertOn("signal"), true);
   P.setAlertOn("move", true); assert.equal(localStorage.getItem("stockscope.alerts.off"), null);
 });
+
+test("Settings restore also takes the paper portfolio page's own backup", () => {
+  const r = P.readBackup(JSON.stringify({ active: "a", portfolios: [{ id: "a", name: "X", start_cash: 100, txns: [] }] }));
+  assert.equal(r.ok, true);
+  assert.equal(r.portfoliosOnly, true);
+  assert.deepEqual(Object.keys(r.data), ["stockscope.paper.v1"]);
+  assert.equal(P.readBackup(JSON.stringify({ portfolios: [] })).ok, false);
+});

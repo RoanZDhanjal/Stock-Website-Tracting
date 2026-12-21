@@ -180,6 +180,11 @@
     let b;
     if (typeof text !== "string" || text.length > 4e6) return { ok: false, error: "That file is too large to be a StockScope backup." };
     try { b = JSON.parse(text); } catch { return { ok: false, error: "That file isn't a StockScope backup (it isn't valid JSON)." }; }
+    // the paper portfolio page's own backup ({ portfolios: [...] }) restores just the portfolios
+    if (b && Array.isArray(b.portfolios) && b.portfolios.length) {
+      const data = { [P + "paper.v1"]: JSON.stringify(b) };
+      return { ok: true, data, saved: null, summary: describe(data), portfoliosOnly: true };
+    }
     if (!b || b.app !== "StockScope" || b.kind !== "settings-backup" || typeof b.data !== "object" || !b.data) return { ok: false, error: "That file isn't a StockScope backup." };
     if (b.version > 1) return { ok: false, error: "That backup came from a newer version of StockScope. Reload the page and try again." };
     const data = {};

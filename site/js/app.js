@@ -297,7 +297,7 @@
     const picksHtml = (st) => {
       const secs = onlyMine ? mySectors : [];
       const list = picksFor(stocks, st, 5, secs);
-      return `${mySectors.length ? `<p class="small muted picks-scope">${onlyMine
+      return `${st ? "" : '<p class="small muted picks-scope">Showing every risk level. Pick the one that fits you to narrow the list.</p>'}${mySectors.length ? `<p class="small muted picks-scope">${onlyMine
           ? `From your sectors: ${mySectors.map((i) => F.esc(Galaxy.GROUPS[i][0])).join(", ")}. <button type="button" class="linkish" id="picks-all">Show all sectors</button>`
           : `From every sector. <button type="button" class="linkish" id="picks-all">Only my sectors</button>`}</p>` : ""}
       ${list.length ? `<div class="table-wrap"><table class="pick-table">
@@ -591,6 +591,8 @@
         <div class="filters">
           <label class="sr-only" for="f-q">Filter by ticker or company</label>
           <input type="search" id="f-q" placeholder="Ticker or company" value="${F.esc(state.q)}">
+          <button type="button" class="btn small f-toggle" id="f-toggle" aria-expanded="false" aria-controls="filter-more">Filters</button>
+          <div class="filter-more" id="filter-more">
           <label class="sr-only" for="f-cat">Category</label>
           <select id="f-cat"><option value="">All categories</option>${opts(s.categories)}</select>
           <label class="sr-only" for="f-msec">Market sector</label>
@@ -608,6 +610,7 @@
           <label><input type="checkbox" id="f-watch" ${state.watch ? "checked" : ""}> My watchlist only</label>
           <button type="button" class="btn small" id="f-reset">Reset</button>
           <button type="button" class="btn small" id="f-save" aria-expanded="false" aria-controls="save-form">Save this screen</button>
+          </div>
           <span class="muted small" id="f-count" style="margin-left:auto" role="status"></span>
         </div>
         <form class="save-form" id="save-form" hidden>
@@ -678,6 +681,15 @@
       document.getElementById("save-name").value = "";
       showSave(false);
     });
+    // phones: the filters fold behind one button so the results start on the first screen
+    const fToggle = document.getElementById("f-toggle"), fMore = document.getElementById("filter-more");
+    const activeFilters = () => [...fMore.querySelectorAll("select")].filter((x) => x.value).length + (document.getElementById("f-watch").checked ? 1 : 0);
+    const fLabel = () => { const n = activeFilters(); fToggle.textContent = n ? `Filters (${n} on)` : "Filters"; };
+    fToggle.addEventListener("click", () => {
+      const open = fToggle.getAttribute("aria-expanded") !== "true";
+      fToggle.setAttribute("aria-expanded", open); fMore.classList.toggle("open", open);
+    });
+    fMore.addEventListener("change", fLabel); fLabel();
     const cmpSync = () => {
       const b = document.getElementById("cmp-go");
       b.textContent = cmpSel.size >= 2 ? `Compare ${[...cmpSel].join(", ")}` : `Tick ${2 - cmpSel.size} more to compare`;
@@ -1191,7 +1203,8 @@
       c.checked ? off.delete(c.dataset.home) : off.add(c.dataset.home);
       Prefs.setHomeLayout(order, off);
     });
-    if (params && params.get("s") === "home") document.getElementById("home-settings").scrollIntoView();
+    const sec = params && params.get("s");   // #/settings?s=home, ?s=backup, ...: jump to that section (after the router scrolls to the top)
+    if (sec) setTimeout(() => document.getElementById(sec === "home" ? "home-settings" : "set-" + sec)?.scrollIntoView(), 0);
     on("colors", (v) => Prefs.setColorMode(v));
     on("chart", (v) => localStorage.setItem("stockscope.chart.type", v));
 
@@ -1237,14 +1250,16 @@
       status.textContent = "";
       confirmBox.hidden = false;
       confirmBox.innerHTML = `<p><b>Restore this backup${r.saved ? ` from ${F.date(r.saved.slice(0, 10))}` : ""}?</b> It holds ${F.esc(r.summary)}.
-        It replaces what this browser has now: ${F.esc(mine)}.</p>
+        ${r.portfoliosOnly ? "It's a paper portfolio backup, so it replaces only your portfolios. Your watchlist and settings stay as they are."
+          : `It replaces what this browser has now: ${F.esc(mine)}.`}</p>
         <button type="button" class="btn primary" id="restore-yes">Restore</button> <button type="button" class="btn" id="restore-no">Cancel</button>`;
       document.getElementById("restore-yes").focus();
       document.getElementById("restore-yes").addEventListener("click", () => {
-        Prefs.restore(r.data);
+        if (r.portfoliosOnly) Object.entries(r.data).forEach(([k, v]) => localStorage.setItem(k, v));
+        else Prefs.restore(r.data);
         setTheme(localStorage.getItem("stockscope.theme") || "");
         settingsPage();
-        document.getElementById("backup-status").textContent = "Restored. Your watchlist, portfolios and settings are back.";
+        document.getElementById("backup-status").textContent = r.portfoliosOnly ? "Restored your paper portfolios." : "Restored. Your watchlist, portfolios and settings are back.";
       });
       document.getElementById("restore-no").addEventListener("click", () => { confirmBox.hidden = true; status.textContent = "Nothing was changed."; });
     });

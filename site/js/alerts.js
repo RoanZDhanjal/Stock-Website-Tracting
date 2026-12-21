@@ -70,10 +70,21 @@
   }
 
   /** "WAIT → BUY / HOLD" drawn with the site's signal badges, or the plain title for other events. */
+  /** Beginner detail level: say what an RSI alert means instead of naming the indicator. */
+  const beginner = () => window.Prefs?.level?.() === "beginner";
+  function plain(text) {
+    if (!beginner()) return text;
+    const t = String(text || "")
+      .replace(/\s*\(RSI (above|below) \d+\)/i, (m, dir) => (dir.toLowerCase() === "above" ? " (rose fast)" : " (fell fast)"))
+      .replace(/^RSI \d+:\s*/i, "")
+      .replace(/,\s*RSI \d+(?=,)/i, "");
+    return t.charAt(0).toUpperCase() + t.slice(1);
+  }
+
   function headline(a) {
     if (a.type === "signal" && a.old && a.new)
       return `${F.signal(a.old, true)} <span class="muted" aria-label="changed to">→</span> ${F.signal(a.new, true)}`;
-    return `<b>${F.esc(a.title)}</b>`;
+    return `<b>${F.esc(plain(a.title))}</b>`;
   }
 
   function alertRow(a, opts = {}) {
@@ -84,7 +95,7 @@
         ${head ? `<div class="alert-head">${a.noLink ? `<b>${F.esc(a.ticker)}</b>` : `${SS.starBtn(a.ticker)} ${SS.link(a.ticker)}`}${a.company ? ` <span class="co small">${F.esc(a.company)}</span>` : ""}</div>`
           : `<div class="muted small">${niceDate(a.date)}</div>`}
         <div class="alert-what">${headline(a)}</div>
-        <div class="muted small">${F.esc(a.detail)}</div>
+        <div class="muted small">${F.esc(plain(a.detail))}</div>
       </div>
       ${a.type ? `<span class="pill">${F.esc(TYPES[a.type] || a.type)}</span>` : ""}
     </li>`;
