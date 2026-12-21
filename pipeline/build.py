@@ -26,7 +26,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import alerts, ratings, sheet
+from . import alerts, ratings, sheet, topfunds
 from .stock_risk import data as yfdata
 from .stock_risk import investors, metrics, timing
 from .stock_risk.scoring import TOLERANCE, Fundamentals, score
@@ -664,6 +664,12 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
         with open(OUT / "funds.json", "w") as fh:
             json.dump({"generated": summary["generated"], "funds": funds["funds"], "popular": funds["popular"]},
                       fh, separators=(",", ":"))
+    if with_funds:
+        try:   # the weekly fund ranking must never break the rest of the site
+            topfunds.build(OUT, datetime.strptime(as_of, "%Y-%m-%d").date(),
+                           {s["ticker"]: s["profile"]["name"] for s in ranked}, f"{SITE_URL}/data/topfunds.json")
+        except Exception as e:
+            print(f"Top funds skipped: {e}", file=sys.stderr)
     print(f"Done: {len(stocks)} stocks, {len(errors)} skipped, {len(extra)} extra tickers "
           f"({len(extra_errors)} skipped), data as of {as_of}.")
     return 0 if stocks else 1

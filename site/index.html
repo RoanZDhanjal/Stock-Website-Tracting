@@ -46,10 +46,21 @@
         <a href="#/compare" data-nav="compare">Compare</a>
         <a href="#/portfolio" data-nav="portfolio" title="Paper portfolio: practice trading with fake money">Portfolio</a>
         <a href="#/alerts" data-nav="alerts">Alerts <span class="nav-badge" id="alert-badge" hidden></span></a>
-        <a href="#/investors" data-nav="investors">Superinvestors</a>
-        <a href="#/learn" data-nav="learn">Learn</a>
-        <a href="#/method" data-nav="method">Method</a>
+        <a href="#/topfunds" data-nav="topfunds" title="Top 10 funds of the week">Top funds</a>
+        <a href="#/investors" data-nav="investors" class="nav-extra">Superinvestors</a>
+        <a href="#/learn" data-nav="learn" class="nav-extra">Learn</a>
+        <a href="#/method" data-nav="method" class="nav-extra">Method</a>
       </nav>
+      <div class="nav-more">
+        <button type="button" id="nav-more-btn" aria-expanded="false" aria-controls="nav-more-menu">More <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        <div class="nav-more-menu" id="nav-more-menu" hidden>
+          <a href="#/investors" data-nav="investors">Superinvestors</a>
+          <a href="#/learn" data-nav="learn">Learn the basics</a>
+          <a href="#/method" data-nav="method">How the numbers work</a>
+          <a href="#/about" data-nav="about">About and disclaimer</a>
+          <a href="#/settings" data-nav="settings">Settings</a>
+        </div>
+      </div>
       <form class="search" id="search" role="search" aria-label="Site search" autocomplete="off">
         <input id="search-input" type="search" placeholder="Search stocks" aria-label="Search stocks by ticker or company"
           role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
@@ -69,7 +80,8 @@
     <button type="button" id="more-btn" aria-expanded="false" aria-controls="more-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
     <div class="more-menu" id="more-menu" hidden>
       <a href="#/market" data-nav="market">Today's market</a>
-      <a href="#/galaxy" data-nav="galaxy">Galaxy: all stocks in 3D</a>
+      <a href="#/galaxy" data-nav="galaxy">Galaxy: map of every stock</a>
+      <a href="#/topfunds" data-nav="topfunds">Top 10 funds of the week</a>
       <a href="#/compare" data-nav="compare">Compare stocks</a>
       <a href="#/investors" data-nav="investors">Superinvestors</a>
       <a href="#/learn" data-nav="learn">Learn the basics</a>
@@ -107,6 +119,7 @@
   <script src="js/portfolio.js"></script>
   <script src="js/compare.js"></script>
   <script src="js/alerts.js"></script>
+  <script src="js/topfunds.js"></script>
   <script src="js/app.js"></script>
   <script>if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("sw.js");</script>
 </body>

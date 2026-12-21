@@ -74,7 +74,7 @@
 
   // ---------- phone menu: the "More" button in the bottom tab bar ----------
   const moreBtn = document.getElementById("more-btn"), moreMenu = document.getElementById("more-menu");
-  const MORE_PAGES = new Set(["market", "galaxy", "compare", "investors", "learn", "method", "about", "settings"]);
+  const MORE_PAGES = new Set(["market", "topfunds", "galaxy", "compare", "investors", "learn", "method", "about", "settings"]);
   const closeMore = (focusBtn) => {
     if (moreMenu.hidden) return;
     moreMenu.hidden = true; moreBtn.setAttribute("aria-expanded", "false");
@@ -88,6 +88,22 @@
   document.addEventListener("click", (e) => { if (!e.target.closest(".tabbar")) closeMore(false); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMore(true); });
   moreMenu.addEventListener("click", (e) => { if (e.target.closest("a")) closeMore(false); });
+
+  // ---------- desktop "More" menu in the top bar ----------
+  const navMoreBtn = document.getElementById("nav-more-btn"), navMore = document.getElementById("nav-more-menu");
+  const NAV_MORE_PAGES = new Set(["investors", "learn", "method", "about", "settings"]);
+  const closeNavMore = (focusBtn) => {
+    if (navMore.hidden) return;
+    navMore.hidden = true; navMoreBtn.setAttribute("aria-expanded", "false");
+    if (focusBtn) navMoreBtn.focus();
+  };
+  navMoreBtn.addEventListener("click", () => {
+    if (!navMore.hidden) return closeNavMore(false);
+    navMore.hidden = false; navMoreBtn.setAttribute("aria-expanded", "true");
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest(".nav-more")) closeNavMore(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNavMore(!navMore.hidden && navMore.contains(document.activeElement)); });
+  navMore.addEventListener("click", (e) => { if (e.target.closest("a")) closeNavMore(false); });
 
   // ---------- shared bits ----------
   const link = (t) => `<a class="tkr" href="#/stock/${encodeURIComponent(t)}">${F.esc(t)}</a>`;
@@ -111,6 +127,7 @@
       a.dataset.nav === name ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
     });
     moreBtn.classList.toggle("active", MORE_PAGES.has(name));
+    navMoreBtn.classList.toggle("active", NAV_MORE_PAGES.has(name));
     const nav = document.querySelector(".nav"), on = nav.querySelector("a.active");
     if (on && nav.scrollWidth > nav.clientWidth) {   // mobile: scroll the nav row so the current page is in view
       const a = on.getBoundingClientRect(), n = nav.getBoundingClientRect();
@@ -1293,6 +1310,7 @@
       else if (parts[0] === "method") method();
       else if (parts[0] === "about") about(params);
       else if (parts[0] === "market") await market();
+      else if (parts[0] === "topfunds") { setNav("topfunds"); await window.topFundsPage(app, params); }
       else if (parts[0] === "galaxy") await galaxyPage(params);
       else if (parts[0] === "settings") await settingsPage(params);
       else await home();

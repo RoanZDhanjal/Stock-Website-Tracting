@@ -18,6 +18,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 55-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
 | **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades), with stop-loss and target alerts, a chart against "the same money in SPY", allocation and concentration checks, undo, and several portfolios. **Import your own** from a CSV file, cells pasted from Google Sheets or Excel, or a Google Sheets link that re-syncs each time you open it; trade lists and holdings snapshots both work, with a downloadable template. Export trades as CSV. Covers the 90 researched stocks plus about 175 popular stocks and ETFs (`data/extra_tickers.csv`). Saved in the visitor's browser only. |
 | **Alerts** | What changed across the list, by day: timing-signal changes, golden / death crosses, crossing the 200-day average, RSI above 70 or below 30, moves of 5%+ in a day, new 52-week highs, insider buying and analysts cutting or raising next year's earnings estimate by 2%+ in a week. Filter by all stocks / your watchlist / your paper holdings, by period and by type. A "For you" box (and a badge in the nav) flags paper holdings past their stop or target, earnings within a week, and recent signal changes and estimate cuts or raises on stocks you follow. Stock pages show a 30-day signal strip. |
+| **Top 10 funds of the week** | 65 popular ETFs ranked once a week by the projected growth of what they own: analysts' next-year sales and earnings growth for each fund's top holdings (blended 60/40, each held between -50% and +100%), averaged by weight. Each fund's bar is split into what each holding adds, with fee, past returns, worst drop, a holdings table, the rest of the ranking, funds that didn't qualify and why, and how past weeks' picks have done against the S&P 500. A weekly write-up ("This week's take") is added on top; see [The weekly fund write-up](#the-weekly-fund-write-up) |
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
@@ -52,10 +53,13 @@ the `#`. Aurora is a block of CSS variables in `site/css/style.css` (`:root[data
 data/watchlist_sheet.json which Google Sheet holds the research list
 data/watchlist.csv       backup copy of that list, used if the sheet can't be read
 data/extra_tickers.csv   popular stocks/ETFs priced for paper portfolios (no ratings)
+data/fund_universe.csv   the ETFs the weekly fund ranking chooses from
+data/fund_weeks/         one file per week: that week's frozen ranking plus its write-up
 pipeline/                Python: fetch data, score, grade, write JSON
   build.py               entry point
   ratings.py             factor grades (A+..F) and 1-5 quant score
   alerts.py              signal history and alert events, rebuilt from prices
+  topfunds.py            Top 10 funds of the week (site/data/topfunds.json)
   stock_risk/            risk score, signals, backtest, 13F (copied from Starter-test-Grounds-)
 site/                    the static website (plain HTML/CSS/JS, no build step)
   data/                  generated JSON (summary.json, funds.json, benchmarks.json, stocks/<T>.json, prices/<T>.json)
@@ -63,12 +67,28 @@ site/                    the static website (plain HTML/CSS/JS, no build step)
   js/pricechart.js       the interactive stock price chart
   js/prefs.js            visitor settings: risk level, colors, saved screens, backup / restore
   js/galaxy.js           the 3D stock map (Galaxy page and the Home preview)
+  js/topfunds.js         the Top 10 funds of the week page
   vendor/                copied in so the site needs no outside servers: TradingView Lightweight Charts (Apache 2.0),
                          three.js 0.188 cut down to what the Galaxy uses (MIT, three/README.txt says how to rebuild it),
                          the Space Grotesk font for Aurora's headings (OFL 1.1)
 tests/                   pytest; tests/js/ has Node tests for the browser code
 .github/workflows/       weekday data refresh + GitHub Pages deploy
 ```
+
+## The weekly fund write-up
+
+The ranking is made on the first build of each week and then kept for the week (the site reuses the copy already
+online). A file in `data/fund_weeks/<monday>.json` wins over both, and that's where the weekly write-up goes:
+
+```bash
+python -m pipeline.topfunds --save     # ranks this week now and writes data/fund_weeks/<monday>.json
+```
+
+then add a `notes` object to that file: `summary` (a paragraph), `picks` (`{"SMH": "short take", ...}` for the top 10),
+`written_on` (date) and `sources` (`[{"title": ..., "url": ...}]`). Commit it and the next build shows it. A Claude
+scheduled task does this every Monday and opens a pull request to merge. To change which funds are considered, edit
+`data/fund_universe.csv`. Mutual funds are left out on purpose: Yahoo's price history for them misses year-end
+payouts, so their returns would look far worse than they were.
 
 ## Adding or removing companies
 

@@ -1,0 +1,66 @@
+ticker,theme
+SPY,Broad market
+VOO,Broad market
+VTI,Broad market
+RSP,Broad market
+QQQ,Growth
+QQQM,Growth
+VUG,Growth
+SCHG,Growth
+IWF,Growth
+MGK,Growth
+VONG,Growth
+SPYG,Growth
+IWM,Small caps
+IWO,Small caps
+VGT,Tech & AI
+XLK,Tech & AI
+FTEC,Tech & AI
+IYW,Tech & AI
+IGV,Tech & AI
+SMH,Tech & AI
+SOXX,Tech & AI
+AIQ,Tech & AI
+BOTZ,Tech & AI
+CHAT,Tech & AI
+CIBR,Tech & AI
+SKYY,Tech & AI
+WCLD,Tech & AI
+ARKK,Innovation
+ARKW,Innovation
+ARKQ,Innovation
+XLC,Communication
+XLY,Consumer
+XLF,Financials
+VFH,Financials
+FINX,Financials
+XLE,Energy
+VDE,Energy
+XOP,Energy
+OIH,Energy
+AMLP,Energy
+URA,Power & nuclear
+NLR,Power & nuclear
+GRID,Power & nuclear
+PAVE,Infrastructure
+XLU,Power & nuclear
+ICLN,Clean energy
+TAN,Clean energy
+XLI,Industrials
+ITA,Industrials
+XLV,Healthcare
+VHT,Healthcare
+XBI,Healthcare
+IBB,Healthcare
+IHI,Healthcare
+SCHD,Dividends & value
+VYM,Dividends & value
+VTV,Dividends & value
+JEPI,Dividends & value
+JEPQ,Dividends & value
+VXUS,International
+VWO,International
+EEM,International
+INDA,International
+EWJ,International
+KWEB,International
