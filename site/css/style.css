@@ -757,3 +757,25 @@ a.theme-toggle:hover { text-decoration: none; }
   .tf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .tf-src { margin: 0; padding-left: 1.2rem; } .tf-src li { margin: .25rem 0; }
+
+/* paper portfolio on phones: holdings as cards, 16px form text (stops iOS zooming in), 44px buttons */
+.pf-cards { display: none; list-style: none; margin: 0; padding: 0; }
+@media (max-width: 640px) {
+  .pf-holdings { display: none; }
+  .pf-cards { display: grid; gap: 10px; }
+  .pf-cards li { border: 1px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 6px; }
+  .pf-card-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .pf-card-mid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .pf-cards .btn { justify-self: start; }
+  #app .form input, #app .form select, #app .form textarea { font-size: 16px; }
+  #app .btn.small, #app .btn { min-height: 44px; }
+}
+/* screener filters: inline on wider screens, folded behind a button on phones */
+.filter-more { display: contents; }
+.f-toggle { display: none; }
+@media (max-width: 640px) {
+  .f-toggle { display: inline-flex; }
+  .filter-more { display: none; width: 100%; flex-wrap: wrap; gap: 10px; }
+  .filter-more.open { display: flex; }
+  .filters > input[type="search"] { flex: 1; min-width: 0; }
+}
