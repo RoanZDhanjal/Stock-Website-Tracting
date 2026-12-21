@@ -101,8 +101,9 @@
   const setStartPage = (v) => set(KEYS.start, v && START_PAGES[v] !== undefined ? v : null);
 
   // ---------- sectors you care about (Galaxy group numbers 0-4) ----------
-  const sectors = () => [...new Set((json(KEYS.sectors, []) || []).filter((n) => Number.isInteger(n) && n >= 0 && n < 5))].sort();
-  const setSectors = (list) => { const v = [...new Set(list.filter((n) => Number.isInteger(n) && n >= 0 && n < 5))].sort(); set(KEYS.sectors, v.length && v.length < 5 ? JSON.stringify(v) : null); };
+  const N_SECTORS = 6;   // the Galaxy's sector groups (galaxy.js GROUPS)
+  const sectors = () => [...new Set((json(KEYS.sectors, []) || []).filter((n) => Number.isInteger(n) && n >= 0 && n < N_SECTORS))].sort();
+  const setSectors = (list) => { const v = [...new Set(list.filter((n) => Number.isInteger(n) && n >= 0 && n < N_SECTORS))].sort(); set(KEYS.sectors, v.length && v.length < N_SECTORS ? JSON.stringify(v) : null); };
 
   // ---------- which alerts to show ----------
   const ALERT_CHOICES = {

@@ -11,14 +11,15 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | Page | What it shows |
 | --- | --- |
 | **Home** | One line about the site, a search box, three risk buttons (Steady = low risk, Balanced = low and medium, Aggressive = all) and the top picks for the chosen level, each with its one-line summary. Visitors with starred stocks also see "My stocks", with price, signal and quant changes since their last visit. A "Today" panel beside them gives the index moves, how many stocks rose, signal changes and the biggest gain and drop, with a link to the Market page |
-| **Market** | S&P 500 / Nasdaq / Dow / Russell tiles, the latest signal changes, today's biggest moves (up and down in one card), a heat map grouped by the five sectors (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
+| **Market** | S&P 500 / Nasdaq / Dow / Russell tiles, the latest signal changes, today's biggest moves (up and down in one card), a heat map grouped by the six sectors (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
 | **Galaxy** | Every stock on one map, three ways (`site/js/galaxy.js`). **Map** (the default): risk score across, quant rating up, split into four labelled corners at risk 6 and quant 3.5, so the strongest stocks with low or medium risk sit top-left; bubble size is company size, color its group; hover or tap for numbers, click to open, arrow keys step through stocks. **3D**: the same map tilts round into 3D (three.js, loaded only then) with revenue growth as depth; drag, pinch, arrow keys. **Heat map**: a tile per stock grouped by sector, sized by company size and colored by today's move or rating. Groups can be switched off, stocks outside your risk level fade, watchlist stocks get a ring, and every stock is in a table below. A small map preview sits on Home |
 | **Screener** | Every stock on the research list, filter by sector (one menu: a whole sector or one category inside it), size, risk, signal, trend, quant score, or your watchlist; sort any column. Filters live in the address, so a screen can be bookmarked or shared, and **Save this screen** keeps it under a name. The risk filter starts at the visitor's risk level |
-| **Stock page** | A plain-English summary at the top (strengths and weaknesses from the grades, then risk, trend and signal; `site/js/verdict.js`); an interactive price chart (TradingView Lightweight Charts, `site/js/pricechart.js`): daily candles up to 1 year and weekly candles for 3 and 5 years, or a simple line, with 50/200-day averages, volume, the stop-loss line, insider buys marked, a readout that follows your cursor or finger, and drag/pinch to scroll and zoom; quant rating with a 6-factor radar (value, growth, profitability, momentum, estimate revisions, safety), graded against same-sector stocks when the list has 8 or more; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets, whether earnings estimates are being raised or cut, and short interest; insider trades; famous funds holding it; a pre-buy checklist |
+| **Stock page** | A plain-English summary at the top (strengths and weaknesses from the grades, then risk, trend and signal; `site/js/verdict.js`); an interactive price chart (TradingView Lightweight Charts, `site/js/pricechart.js`): daily candles up to 1 year and weekly candles for 3 and 5 years, or a simple line, with 50/200-day averages, volume, the stop-loss line, insider buys marked, a readout that follows your cursor or finger, and drag/pinch to scroll and zoom; quant rating with a 6-factor radar (value, growth, profitability, momentum, estimate revisions, safety), graded against same-sector stocks when the list has 8 or more; timing signal; 1-10 risk score breakdown; 10-year backtest of timing rules vs buy & hold; the research thesis (growth driver, forecast, main risk, source); key numbers; analyst targets, whether earnings estimates are being raised or cut, and short interest; insider trades; Congress trades in it; famous funds holding it; a pre-buy checklist |
 | **Compare** | Up to 4 stocks side by side: performance chart vs SPY (3M-5Y), overlaid factor radar, "at a glance" winners, a 55-row metrics table with ★ on the best value in each row, and a return-correlation grid that shows whether owning them together really diversifies. Tick stocks in the screener or use the quick picks. |
-| **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades), with stop-loss and target alerts, a chart against "the same money in SPY", allocation and concentration checks, undo, and several portfolios. **Import your own** from a CSV file, cells pasted from Google Sheets or Excel, or a Google Sheets link that re-syncs each time you open it; trade lists and holdings snapshots both work, with a downloadable template. Export trades as CSV. Covers the 90 researched stocks plus about 175 popular stocks and ETFs (`data/extra_tickers.csv`). Saved in the visitor's browser only. |
+| **Paper portfolio** | Trade with fake money at real closing prices (including back-dated trades), with stop-loss and target alerts, a chart against "the same money in SPY", allocation and concentration checks, undo, and several portfolios. **Import your own** from a CSV file, cells pasted from Google Sheets or Excel, or a Google Sheets link that re-syncs each time you open it; trade lists and holdings snapshots both work, with a downloadable template. Export trades as CSV. Covers the 124 researched stocks plus about 175 popular stocks and ETFs (`data/extra_tickers.csv`). Saved in the visitor's browser only. |
 | **Alerts** | What changed across the list, by day: timing-signal changes, golden / death crosses, crossing the 200-day average, RSI above 70 or below 30, moves of 5%+ in a day, new 52-week highs, insider buying and analysts cutting or raising next year's earnings estimate by 2%+ in a week. Filter by all stocks / your watchlist / your paper holdings, by period and by type. A "For you" box (and a badge in the nav) flags paper holdings past their stop or target, earnings within a week, and recent signal changes and estimate cuts or raises on stocks you follow. Stock pages show a 30-day signal strip. |
 | **Top 10 funds of the week** | 65 popular ETFs ranked once a week by the projected growth of what they own: analysts' next-year sales and earnings growth for each fund's top holdings (blended 60/40, each held between -50% and +100%), averaged by weight. Each fund's bar is split into what each holding adds, with fee, past returns, worst drop, a holdings table, the rest of the ranking, funds that didn't qualify and why, and how past weeks' picks have done against the S&P 500. A weekly write-up ("This week's take") is added on top; see [The weekly fund write-up](#the-weekly-fund-write-up) |
+| **Congress trades** | Stock trades that members of Congress reported in the past year (about 11,000 trades by about 140 members), read every weekday from the official House and Senate filings (`pipeline/congress.py`, `site/js/congress.js`). **Nancy Pelosi** (her husband Paul Pelosi's trades) and **Ro Khanna** (mostly family trusts for his children) are pinned at the top, each with buys and sells, estimated dollars, the biggest net buys and sells by stock, their latest trades and how their stock buys have done since against the S&P 500. Below: the most bought and most sold stocks of the past 90 days, every trade with filters (chamber, party, buys or sells, member or ticker) and how each stock has moved since, and the members who trade most. Each member has a page with all their trades and links to the original filings; each stock page has a Congress trades card. |
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
@@ -46,6 +47,13 @@ the `#`. Aurora is a block of CSS variables in `site/css/style.css` (`:root[data
   and writes the JSON the website reads.
 - **Learn page:** the *Stock Market Investing Guide for Beginners* Google Doc.
 - **Live data:** Yahoo Finance (via `yfinance`) and SEC EDGAR.
+- **Congress trades:** the House Clerk's [financial disclosure](https://disclosures-clerk.house.gov/FinancialDisclosure)
+  index and Periodic Transaction Report PDFs, and the Senate's [eFD search](https://efdsearch.senate.gov/search/).
+  Typed House reports are read as text (`pdftotext`); scanned ones in the grid layout that Ro Khanna's
+  and Michael McCaul's accountants use are read with OCR (`tesseract`), and their company names are
+  matched to tickers with the SEC's ticker list. Handwritten paper filings are linked, not read.
+  Parties come from [congress-legislators](https://github.com/unitedstates/congress-legislators).
+  Each filing is read once: the last `congress.json` (in the repository and on the live site) is the cache.
 
 ## Layout
 
@@ -60,6 +68,7 @@ pipeline/                Python: fetch data, score, grade, write JSON
   ratings.py             factor grades (A+..F) and 1-5 quant score
   alerts.py              signal history and alert events, rebuilt from prices
   topfunds.py            Top 10 funds of the week (site/data/topfunds.json)
+  congress.py            Congress members' trades from the House and Senate filings (site/data/congress.json)
   stock_risk/            risk score, signals, backtest, 13F (copied from Starter-test-Grounds-)
 site/                    the static website (plain HTML/CSS/JS, no build step)
   data/                  generated JSON (summary.json, funds.json, benchmarks.json, stocks/<T>.json, prices/<T>.json)
@@ -68,6 +77,7 @@ site/                    the static website (plain HTML/CSS/JS, no build step)
   js/prefs.js            visitor settings: risk level, colors, saved screens, backup / restore
   js/galaxy.js           the 3D stock map (Galaxy page and the Home preview)
   js/topfunds.js         the Top 10 funds of the week page
+  js/congress.js         the Congress trades pages and the stock page's Congress card
   vendor/                copied in so the site needs no outside servers: TradingView Lightweight Charts (Apache 2.0),
                          three.js 0.188 cut down to what the Galaxy uses (MIT, three/README.txt says how to rebuild it),
                          the Space Grotesk font for Aurora's headings (OFL 1.1)
@@ -117,7 +127,8 @@ Install Python 3.11+ and the requirements:
 pip install -r requirements.txt
 ```
 
-Refresh the data (about 5 minutes for ~90 stocks and 13 funds):
+Refresh the data (about 5-10 minutes for ~125 stocks and 13 funds; the first Congress trades run takes
+another 10 minutes to read a year of filings, later runs only read new ones):
 
 ```bash
 SEC_USER_AGENT="Your Name you@example.com" python -m pipeline.build
@@ -129,7 +140,9 @@ For a quick test on a few stocks without the SEC downloads:
 python -m pipeline.build --only NVDA AMD MU --no-funds
 ```
 
-Add `--no-sheet` to use `data/watchlist.csv` instead of the Google Sheet.
+Add `--no-sheet` to use `data/watchlist.csv` instead of the Google Sheet, and `--no-congress` to skip
+the Congress trades. Those need `pdftotext`, `pdfimages` and `tesseract` (on Ubuntu:
+`sudo apt-get install poppler-utils tesseract-ocr`); `python -m pipeline.congress` refreshes them alone.
 
 Serve the site and open http://localhost:8000:
 
