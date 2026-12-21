@@ -1,8 +1,8 @@
 /* Offline helper. Always asks the network first, so visitors get the latest prices and code; if the
    network is down it serves the last copy it saw, so the app still opens (with yesterday's data). */
-const CACHE = "stockscope-v5";
+const CACHE = "stockscope-v6";
 const SHELL = ["./", "index.html", "css/style.css", "manifest.webmanifest", "icons/icon-192.png",
-  "js/format.js", "js/glossary.js", "js/search.js", "js/verdict.js", "js/charts.js", "js/pricechart.js", "vendor/lightweight-charts/lightweight-charts.standalone.production.js", "js/content.js", "js/stats.js", "js/prefs.js", "js/importer.js",
+  "js/format.js", "js/glossary.js", "js/search.js", "js/verdict.js", "js/charts.js", "js/pricechart.js", "vendor/lightweight-charts/lightweight-charts.standalone.production.js", "js/content.js", "js/stats.js", "js/prefs.js", "js/galaxy.js", "js/importer.js",
   "js/portfolio.js", "js/compare.js", "js/alerts.js", "js/app.js", "data/summary.json"];
 
 self.addEventListener("install", (e) => {

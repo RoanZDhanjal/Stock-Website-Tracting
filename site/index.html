@@ -26,12 +26,13 @@
   <header class="topbar">
     <div class="wrap topbar-inner">
       <a class="brand" href="#/">
-        <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M6 22l6-7 5 4 9-10" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><defs><linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8B5CF6"/><stop offset="1" stop-color="#22D3EE"/></linearGradient></defs><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M6 22l6-7 5 4 9-10" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
         <span>StockScope</span>
       </a>
       <nav class="nav" aria-label="Main">
         <a href="#/" data-nav="home">Home</a>
         <a href="#/market" data-nav="market">Market</a>
+        <a href="#/galaxy" data-nav="galaxy">Galaxy</a>
         <a href="#/screener" data-nav="screener">Screener</a>
         <a href="#/compare" data-nav="compare">Compare</a>
         <a href="#/portfolio" data-nav="portfolio" title="Paper portfolio: practice trading with fake money">Portfolio</a>
@@ -59,6 +60,7 @@
     <button type="button" id="more-btn" aria-expanded="false" aria-controls="more-menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>More</button>
     <div class="more-menu" id="more-menu" hidden>
       <a href="#/market" data-nav="market">Today's market</a>
+      <a href="#/galaxy" data-nav="galaxy">Galaxy: all stocks in 3D</a>
       <a href="#/compare" data-nav="compare">Compare stocks</a>
       <a href="#/investors" data-nav="investors">Superinvestors</a>
       <a href="#/learn" data-nav="learn">Learn the basics</a>
@@ -87,6 +89,7 @@
   <script src="js/search.js"></script>
   <script src="js/verdict.js"></script>
   <script src="js/charts.js"></script>
+  <script src="js/galaxy.js"></script>
   <script src="vendor/lightweight-charts/lightweight-charts.standalone.production.js"></script>
   <script src="js/pricechart.js"></script>
   <script src="js/content.js"></script>
