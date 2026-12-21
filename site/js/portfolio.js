@@ -5,6 +5,9 @@
   // amounts that "Hide dollar amounts" (Settings) blurs; tabindex lets keyboard users peek, like pointing at it
   const H = (html) => `<span class="money" tabindex="-1">${html}</span>`;
   const M = (...a) => H(F.money(...a));
+  // dollar amounts inside a sentence (messages, previews): blur just the amounts, not the words around them
+  const priv = (html) => String(html).replace(/-?\$[\d,]+(?:\.\d+)?[KMBT]?/g, (m) => H(m));
+  const SH = (n) => (+n).toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 2 : 4 });
   const KEY = "stockscope.paper.v1";
   const BENCH = ["SPY", "QQQ", "DIA", "IWM"];
   const EPS = 1e-6;
@@ -17,7 +20,11 @@
   function loadState() {
     try {
       const s = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (s && Array.isArray(s.portfolios)) return s;
+      if (s && Array.isArray(s.portfolios)) {   // a hand-edited backup can lack parts: never let it break the page
+        s.portfolios = s.portfolios.filter((x) => x && typeof x === "object" && x.id && x.start_cash > 0)
+          .map((x) => ({ ...x, name: String(x.name || "My paper portfolio"), txns: Array.isArray(x.txns) ? x.txns : [] }));
+        return s;
+      }
     } catch { /* fall through */ }
     return { active: null, portfolios: [] };
   }
@@ -25,7 +32,17 @@
   if (typeof window !== "undefined") window.addEventListener("storage", (e) => {
     if (e.key !== KEY || !/^#\/portfolio/.test(location.hash)) return;
     const app = document.getElementById("app");
-    if (app) window.portfolioPage(app, new URLSearchParams());
+    if (!app) return;
+    // keep a half-typed trade: redraw, then put the fields back and refresh the preview
+    const ids = ["t-side", "t-mode", "t-ticker", "t-amount", "t-date", "t-stop", "t-target", "t-note"];
+    const kept = ids.map((id) => [id, document.getElementById(id)?.value]);
+    const focus = document.activeElement?.id;
+    Promise.resolve(window.portfolioPage(app, new URLSearchParams())).then(() => {
+      let typed = false;
+      for (const [id, v] of kept) { const el = document.getElementById(id); if (el && v != null && el.value !== v) { el.value = v; typed = true; } }
+      if (typed) document.getElementById("t-ticker")?.dispatchEvent(new Event("change"));
+      if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+    });
   });
 
   function saveState(s) {
@@ -73,12 +90,12 @@
       const h = st.holdings[t.ticker] || (st.holdings[t.ticker] = { shares: 0, cost: 0, spy: 0, stop: null, target: null, first: t.date });
       const amount = t.shares * t.price;
       if (t.side === "buy") {
-        if (amount > st.cash + 0.005) { st.error = `Not enough cash on ${t.date} to buy ${F.money(amount)} of ${t.ticker} (cash ${F.money(st.cash)}).`; break; }
+        if (amount > st.cash + 0.005) { st.error = `Not enough cash on ${F.date(t.date)} to buy ${F.money(amount)} of ${t.ticker} (cash ${F.money(st.cash)}).`; break; }
         st.cash -= amount; st.shadow -= amount;
         h.shares += t.shares; h.cost += amount; h.spy += amount / t.spy_price;
         h.stop = t.stop ?? h.stop; h.target = t.target ?? h.target;   // adding to a position keeps its sell target
       } else {
-        if (t.shares > h.shares + EPS) { st.error = `On ${t.date} you only held ${F.num(h.shares, 4)} shares of ${t.ticker}.`; break; }
+        if (t.shares > h.shares + EPS) { st.error = `On ${F.date(t.date)} you only held ${SH(h.shares)} shares of ${t.ticker}.`; break; }
         const f = Math.min(1, t.shares / h.shares);
         st.cash += amount; st.shadow += h.spy * f * t.spy_price;
         st.realized += amount - h.cost * f;
@@ -156,8 +173,8 @@
       const have = held[r.ticker] || 0;
       if (r.side === "sell") {
         if (shares === null) shares = have;               // "sell" with no amount = sell everything
-        if (have < EPS) { skip(`Sells ${r.ticker} but none is held on ${c.date}`); continue; }
-        if (shares > have + EPS) { skip(`Sells ${F.num(shares, 4)} ${r.ticker} but only ${F.num(have, 4)} held on ${c.date}`); continue; }
+        if (have < EPS) { skip(`Sells ${r.ticker} but none is held on ${F.date(c.date)}`); continue; }
+        if (shares > have + EPS) { skip(`Sells ${SH(shares)} ${r.ticker} but only ${SH(have)} held on ${F.date(c.date)}`); continue; }
       }
       if (!(shares > 0)) { skip("No shares or amount"); continue; }
       // importing the same file twice shouldn't double every trade
@@ -229,13 +246,14 @@
     if (wantBuy && !state.portfolios.length) {
       const p = { id: uid(), name: "My paper portfolio", start_cash: 10000, created: asOf, txns: [] };
       state = { active: p.id, portfolios: [p] }; saveState(state);
-    }
+      flash = `Made "${p.name}" with ${F.money(p.start_cash, 0)} of pretend money so you can try ${F.esc(wantBuy)}.`;
+    } else if (wantBuy) flash = "";
     const p = active(state);
 
     if (!p) {
       app.innerHTML = `
         <h1>Paper portfolio</h1>
-        <p class="muted" style="max-width:760px">Practice with fake money at real closing prices, and see whether your picks beat simply
+        <p class="muted" style="max-width:760px">Practice with pretend money at real closing prices, and see whether your picks beat simply
           putting the same dollars into an S&amp;P 500 index fund. Saved in this browser only.</p>
         ${createHtml("My paper portfolio")}`;
       bindCreate(app, state, [], asOf);
@@ -293,12 +311,12 @@
         <button class="btn small danger" id="pf-delete">Delete</button>
         <button class="btn small" id="pf-privacy" aria-pressed="${!!(window.Prefs && Prefs.privacy())}">${window.Prefs && Prefs.privacy() ? "Show amounts" : "Hide amounts"}</button>
       </div>
-      ${flash ? `<p class="notice pf-flash">${flash}</p>` : ""}
+      ${flash ? `<p class="notice pf-flash" role="status">${priv(flash)}</p>` : ""}
       ${p.source ? `<p class="linked small"><span class="status s-good"><span class="icon" aria-hidden="true">↻</span></span>
         Linked to a Google Sheet${p.source.tab ? ` (tab "${F.esc(p.source.tab)}")` : ""}. Refreshes when you open this page${p.source.synced ? `; last read ${F.esc(new Date(p.source.synced).toLocaleString())}` : ""}${p.source.skipped ? `, ${p.source.skipped} row${p.source.skipped === 1 ? "" : "s"} skipped` : ""}.
         <button class="btn small" id="pf-sync">Refresh now</button> <a href="${F.esc(p.source.url)}" target="_blank" rel="noopener noreferrer">Open sheet</a>
         <button class="btn small" id="pf-unlink" title="Keep the trades but stop refreshing from the sheet">Unlink</button></p>` : ""}
-      <p class="muted small">Started with ${M(p.start_cash, 0)}${startDate ? ` · first trade ${F.esc(startDate)}` : ""} · prices are closing prices as of ${F.esc(asOf)}, adjusted for dividends.
+      <p class="muted small">Started with ${M(p.start_cash, 0)}${startDate ? ` · first trade ${F.date(startDate)}` : ""} · prices are closing prices as of ${F.date(asOf)}, adjusted for dividends.
         Saved in this browser only.</p>
 
       <div class="grid cols-4">
@@ -362,7 +380,7 @@
             <div class="pf-card-top"><span>${tickerCell(r.t, meta)}</span><span class="num"><b>${M(r.value)}</b></span></div>
             <div class="pf-card-mid">${F.delta(r.gainPct)} <span class="small muted num">${r.gain >= 0 ? "+" : "-"}${M(Math.abs(r.gain))}</span>
               <span class="status s-${r.status[0]}"><span class="icon" aria-hidden="true">${r.status[1]}</span>${r.status[2]}</span></div>
-            <div class="small muted">${H(F.num(r.h.shares, r.h.shares < 10 ? 4 : 2))} shares at ${M(r.price)} · stop ${r.h.stop ? M(r.h.stop) : "—"} · target ${r.h.target ? M(r.h.target) : "—"}</div>
+            <div class="small muted">${H(SH(r.h.shares))} shares at ${M(r.price)} · stop ${r.h.stop ? M(r.h.stop) : "—"} · target ${r.h.target ? M(r.h.target) : "—"}</div>
             <button class="btn small" data-sell="${r.t}">Sell ${F.esc(r.t)}</button></li>`).join("")}</ul>` : ""}
       </div>
 
@@ -377,10 +395,11 @@
         </div>
         <div class="card">
           <h2>Trade history</h2>
-          ${txns.length ? `<div class="table-wrap" style="max-height:420px"><table><thead><tr><th>Date</th><th>Trade</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          ${txns.length ? `<div class="table-wrap" style="max-height:420px"><table class="pf-hist"><thead><tr><th>Date</th><th>Trade</th><th class="r">Amount</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>${txns.map((t) => `<tr title="${F.esc(t.note || "")}"><td class="num">${F.date(t.date)}</td>
-              <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span> <b>${F.esc(t.ticker)}</b>${t.note ? `<span class="muted small note-cell">${F.esc(t.note)}</span>` : ""}</td>
-              <td class="r num">${H(F.num(t.shares, 4))}</td><td class="r num">${M(t.price)}</td><td class="r num">${M(t.shares * t.price)}</td>
+              <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span> <b>${F.esc(t.ticker)}</b>
+                <span class="muted small hist-sub"><span class="hist-date">${F.date(t.date)} · </span>${H(SH(t.shares))} shares at ${M(t.price)}</span>${t.note ? `<span class="muted small note-cell">${F.esc(t.note)}</span>` : ""}</td>
+              <td class="r num">${M(t.shares * t.price)}</td>
               <td><button class="btn small" data-undo="${t.id}" title="Remove this trade">Undo</button></td></tr>`).join("")}</tbody></table></div>`
             : '<p class="muted">No trades yet.</p>'}
           <details class="backup" style="margin-top:14px"><summary>Back up or restore</summary>
@@ -395,11 +414,11 @@
     flash = "";
 
     const rerender = (msg) => { flash = msg || ""; window.portfolioPage(app, new URLSearchParams()); window.Alerts?.badge(); };
-    const commit = (mutate, okMsg) => {
+    const commit = (mutate, okMsg, later = false) => {
       const before = JSON.stringify(state);
       mutate();
       const chk = replay(active(state));
-      if (chk.error) { state = JSON.parse(before); return chk.error; }
+      if (chk.error) { state = JSON.parse(before); return later && chk.error ? `That would break a later trade. ${chk.error}` : chk.error; }
       if (!saveState(state)) return "Couldn't save: this browser blocks local storage.";
       rerender(okMsg);
       return null;
@@ -411,12 +430,18 @@
     document.getElementById("pf-rename").addEventListener("click", (e) => {
       const btn = e.currentTarget;
       btn.outerHTML = `<input id="pf-newname" class="btn" value="${F.esc(p.name)}" aria-label="New name"> <button class="btn small primary" id="pf-savename">Save</button>`;
-      document.getElementById("pf-newname").focus();
-      document.getElementById("pf-savename").addEventListener("click", () => {
-        const v = document.getElementById("pf-newname").value.trim();
-        if (!v) { document.getElementById("pf-newname").setCustomValidity("Type a name first."); document.getElementById("pf-newname").reportValidity(); return; }
-        commit(() => { active(state).name = v; }, "Renamed.");
-      });
+      const box = document.getElementById("pf-newname");
+      box.focus(); box.select();
+      const save = () => {
+        let v = box.value.trim();
+        if (!v) { box.setCustomValidity("Type a name first."); box.reportValidity(); return; }
+        const names = new Set(state.portfolios.filter((x) => x.id !== p.id).map((x) => x.name));
+        if (names.has(v)) { let n = 2; while (names.has(`${v} ${n}`)) n++; v = `${v} ${n}`; }
+        commit(() => { active(state).name = v; }, v === box.value.trim() ? "Renamed." : `Renamed to "${F.esc(v)}" (another portfolio already has that name).`);
+      };
+      box.addEventListener("input", () => box.setCustomValidity(""));
+      box.addEventListener("keydown", (k) => { if (k.key === "Enter") { k.preventDefault(); save(); } else if (k.key === "Escape") rerender(); });
+      document.getElementById("pf-savename").addEventListener("click", save);
     });
     document.getElementById("pf-privacy")?.addEventListener("click", (e) => {
       const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
@@ -449,23 +474,24 @@
       const run = ++previewRun;   // a slow price load must not overwrite a newer preview
       const box = $("t-preview"), btn = $("t-submit");
       btn.disabled = true; box.className = "preview"; quote = null;
-      const fail = (msg) => { box.className = "preview error"; box.textContent = msg; };
+      const stale = () => run !== previewRun || !box.isConnected;   // a newer preview started, or the page changed
+      const fail = (msg) => { box.className = "preview error"; box.innerHTML = priv(F.esc(msg)); };
       const t = $("t-ticker").value.trim().toUpperCase();
       const side = $("t-side").value, mode = $("t-mode").value, amt = parseFloat($("t-amount").value), date = $("t-date").value;
       if (!t) { box.textContent = "Pick a ticker and an amount."; return; }
       if (!covered(t)) { box.className = "preview error"; box.textContent = `StockScope doesn't have prices for ${t} yet. Pick one from the dropdown (${tickers.length} stocks and funds).`; return; }
       if (date && date > asOf) return fail(`${F.date(date)} is after the latest close (${F.date(asOf)}). Pick that day or earlier.`);
       let h;
-      try { h = await history(t); } catch { if (run === previewRun) fail(`Couldn't load prices for ${t}.`); return; }
-      if (run !== previewRun) return;
+      try { h = await history(t); } catch { if (!stale()) fail(`Couldn't load prices for ${t}.`); return; }
+      if (stale()) return;
       const c = closeOn(h, date || asOf);
       if (!c) { box.className = "preview error"; box.textContent = `No price for ${t} on or before ${date}. Prices start ${h.dates[0]}.`; return; }
       const sp = closeOn(await history("SPY"), c.date);
-      if (run !== previewRun) return;
+      if (stale()) return;
       const stNow = replay(p, c.date);
       const held = stNow.holdings[t]?.shares || 0;   // what you held on the trade date, not today
       let shares = mode === "usd" ? amt / c.price : mode === "shares" ? amt : held;
-      if (mode !== "all" && !(amt > 0)) { box.textContent = `${t} closed at ${F.money(c.price)} on ${F.date(c.date)}. Enter an amount.`; return; }
+      if (mode !== "all" && !(amt > 0)) { box.innerHTML = `${t} closed at ${M(c.price)} on ${F.date(c.date)}. Enter an amount.`; return; }
       const cost = shares * c.price;
       if (side === "sell" && !held) return fail(`You didn't hold any ${t} on ${F.date(c.date)}.`);
       if (cost < 0.01) return fail("That's less than a cent. Enter a larger amount.");
@@ -475,20 +501,29 @@
       if (!(stopPct >= 1)) {
         stopPct = BENCH.includes(t) ? 10 : null;
         if (stopPct === null && !research.has(t)) stopPct = extra.get(t)?.kind === "fund" ? 10 : 15;
-        if (stopPct === null) { try { stopPct = Math.round(((await SS.load(`data/stocks/${t}.json`)).signals?.stop_pct || 0.15) * 100); } catch { stopPct = 15; } }
-        if (run !== previewRun) return;
+        if (stopPct === null) {   // the stock page's stop-loss idea, to the cent when buying at the latest close
+          try {
+            const sig = (await SS.load(`data/stocks/${t}.json`)).signals || {};
+            stopPct = c.date === asOf && sig.stop_loss > 0 && sig.stop_loss < c.price ? (1 - sig.stop_loss / c.price) * 100 : (sig.stop_pct || 0.15) * 100;
+          } catch { stopPct = 15; }
+        }
+        if (stale()) return;
       }
       const targetPct = parseFloat($("t-target").value);
-      quote = { t, side, shares, price: c.price, date: c.date, spy: sp.price, stopPct, targetPct: targetPct > 0 ? targetPct : null };
+      // adding to a position with the stop left blank keeps the stop you already set
+      const keepStop = side === "buy" && $("t-stop").value === "" && stNow.holdings[t]?.stop ? stNow.holdings[t].stop : null;
+      const keepTarget = side === "buy" && $("t-target").value === "" && stNow.holdings[t]?.target ? stNow.holdings[t].target : null;
+      quote = { t, side, shares, price: c.price, date: c.date, spy: sp.price, stopPct, targetPct: targetPct > 0 ? targetPct : null, keepStop, later: c.date < asOf };
       const dateNote = c.date !== date ? ` (${F.date(date)} wasn't a trading day, so this uses the ${F.date(c.date)} close)` : "";
       if (side === "buy") {
-        box.innerHTML = `Buy <b>${F.num(shares, 4)}</b> shares of <b>${t}</b> at ${F.money(c.price)} = <b>${F.money(cost)}</b>${dateNote}.<br>
-          Stop-loss ${F.money(c.price * (1 - stopPct / 100))} (-${stopPct}%)${quote.targetPct ? ` · target ${F.money(c.price * (1 + quote.targetPct / 100))} (+${quote.targetPct}%)` : ""}.
-          Cash on that day: ${F.money(stNow.cash)}.`;
+        const stopTxt = keepStop ? `Stop-loss stays at ${M(keepStop)}` : `Stop-loss ${M(c.price * (1 - stopPct / 100))} (-${+stopPct.toFixed(1)}%)`;
+        const tgtTxt = quote.targetPct ? ` · target ${M(c.price * (1 + quote.targetPct / 100))} (+${quote.targetPct}%)` : keepTarget ? ` · target stays at ${M(keepTarget)}` : "";
+        box.innerHTML = `Buy <b>${H(SH(shares))}</b> shares of <b>${t}</b> at ${M(c.price)} = <b>${M(cost)}</b>${dateNote}.<br>
+          ${stopTxt}${tgtTxt}. Cash on that day: ${M(stNow.cash)}.`;
         if (cost > stNow.cash + 0.005) { box.className = "preview error"; box.innerHTML += "<br><b>Not enough cash.</b>"; return; }
       } else {
         if (!held) return fail(`You didn't hold any ${t} on ${F.date(c.date)}.`);
-        box.innerHTML = `Sell <b>${F.num(shares, 4)}</b> of your ${F.num(held, 4)} shares of <b>${t}</b> at ${F.money(c.price)} = <b>${F.money(cost)}</b>${dateNote}.`;
+        box.innerHTML = `Sell <b>${H(SH(shares))}</b> of your ${H(SH(held))} shares of <b>${t}</b> at ${M(c.price)} = <b>${M(cost)}</b>${dateNote}.`;
         if (shares > held + EPS) { box.className = "preview error"; box.innerHTML += "<br><b>That's more than you hold.</b>"; return; }
       }
       btn.disabled = false;
@@ -509,11 +544,11 @@
         const pf = active(state);
         pf.txns.push({ id: uid(), seq: pf.txns.length ? Math.max(...pf.txns.map((x) => x.seq)) + 1 : 0, date: q.date, ticker: q.t, side: q.side,
           shares: q.shares, price: q.price, spy_price: q.spy,
-          stop: q.side === "buy" ? q.price * (1 - q.stopPct / 100) : null,
+          stop: q.side === "buy" && !q.keepStop ? q.price * (1 - q.stopPct / 100) : null,
           target: q.side === "buy" && q.targetPct ? q.price * (1 + q.targetPct / 100) : null,
           note: $("t-note").value.trim() });
-      }, `${q.side === "buy" ? "Bought" : "Sold"} ${F.num(q.shares, 4)} ${F.esc(q.t)} at ${F.money(q.price)} (${F.date(q.date)} close).`);
-      if (err) { $("t-preview").className = "preview error"; $("t-preview").textContent = err; }
+      }, `${q.side === "buy" ? "Bought" : "Sold"} ${SH(q.shares)} ${F.esc(q.t)} at ${F.money(q.price)} (${F.date(q.date)} close).`, q.later);
+      if (err) { $("t-preview").className = "preview error"; $("t-preview").innerHTML = priv(F.esc(err)); }
     });
     app.querySelectorAll("[data-sell]").forEach((b) => b.addEventListener("click", () => {
       $("t-side").value = "sell"; $("t-ticker").value = b.dataset.sell; $("t-mode").value = "all"; $("t-date").value = asOf;
@@ -522,9 +557,12 @@
     app.querySelectorAll("[data-undo]").forEach((b) => b.addEventListener("click", () => {
       const err = commit(() => { const pf = active(state); pf.txns = pf.txns.filter((x) => x.id !== b.dataset.undo); }, "Trade removed.");
       b.closest("tbody").querySelectorAll(".undo-err").forEach((x) => x.remove());
-      if (err) { b.closest("tr").insertAdjacentHTML("afterend", `<tr class="undo-err"><td colspan="6" class="small down">Can't remove it: later trades depend on it. ${F.esc(err)}</td></tr>`); }
+      if (err) { b.closest("tr").insertAdjacentHTML("afterend", `<tr class="undo-err"><td colspan="4" class="small down undo-msg">Can't remove it: later trades depend on it. ${priv(F.esc(err))}</td></tr>`); }
     }));
-    if (wantBuy) { preview(); $("t-amount").focus(); $("trade-card").scrollIntoView({ block: "center" }); }
+    if (wantBuy) {   // the router scrolls to the top once the page has drawn, then runs this instead
+      preview();
+      window.__afterRoute = () => { $("trade-card")?.scrollIntoView({ block: "start" }); $("t-amount")?.focus({ preventScroll: true }); };
+    }
 
     // linked sheet
     const doSync = async (quiet) => {
@@ -564,14 +602,12 @@
           try { s = JSON.parse(s.data?.["stockscope.paper.v1"] || "null"); } catch { s = null; }
           if (!s) throw new Error("that backup has no paper portfolios in it.");
         }
-        if (!s || !Array.isArray(s.portfolios) || s.portfolios.some((x) => !Array.isArray(x.txns) || !(x.start_cash > 0))) throw new Error("that doesn't look like a StockScope backup.");
-        if (!s.portfolios.length) throw new Error("that backup has no portfolios in it, so there's nothing to restore.");
+        const bad = check(s); if (bad) throw new Error(bad);
         if (!btn.dataset.armed) {
           btn.dataset.armed = "1"; btn.textContent = `Replace all ${state.portfolios.length} portfolio${state.portfolios.length === 1 ? "" : "s"} with ${s.portfolios.length}?`;
           setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = "Restore"; } }, 5000);
           return;
         }
-        for (const x of s.portfolios) { const e2 = replay(x).error; if (e2) throw new Error(e2); }
         state = s; state.active = s.portfolios[0]?.id || null; saveState(state); rerender("Backup restored.");
       } catch (err) { $("bk-msg").textContent = `Couldn't restore: ${err.message}`; }
     });
@@ -588,7 +624,7 @@
     Charts.lineChart(box, series.dates, [
       { name: "Your portfolio", values: series.value, color: css("--series-1"), area: true },
       { name: "Same money in SPY", values: series.bench, color: css("--series-2") },
-    ], { height: 420, label: "Portfolio value vs SPY", yFormat: (v) => (v >= 10000 ? F.compact(v) : F.money(v, 0)),
+    ], { height: 420, label: "Portfolio value vs SPY", yFormat: (v) => (v >= 10000 ? F.compact(v) : F.money(v, 0)), tipFormat: (v) => F.money(v),
       refs: [{ value: p.start_cash, label: `Starting cash ${F.money(p.start_cash, 0)}` }] });
   };
 
@@ -598,7 +634,7 @@
         <p class="muted small">Pick a starting amount and place trades yourself.</p>
         <div class="form" style="grid-template-columns:1fr">
           <label>Name<input id="np-name" value="${F.esc(name)}"></label>
-          <label>Starting cash ($)<input id="np-cash" type="number" min="100" step="100" value="10000"></label>
+          <label>Starting cash ($)<input id="np-cash" type="number" min="100" max="1000000000" step="100" value="10000"></label>
         </div>
         <button class="btn primary" id="np-go" style="margin-top:12px">Create portfolio</button>
         <p class="small down" id="np-msg" role="alert"></p></div>
@@ -618,14 +654,14 @@
       const names = new Set([...keep, ...state.portfolios].map((x) => x.name));
       if (names.has(p.name)) { let n = 2; while (names.has(`${p.name} ${n}`)) n++; p.name = `${p.name} ${n}`; }
       const s = { active: p.id, portfolios: [...keep, ...state.portfolios, p] };
-      saveState(s); flash = `Created "${F.esc(p.name)}".`;
+      saveState(s); flash = `Created "${F.esc(p.name)}".`; window.Alerts?.badge();
       if (location.hash !== "#/portfolio") location.hash = "#/portfolio";
       else window.portfolioPage(app, new URLSearchParams());
     };
     app.querySelector("#np-go").addEventListener("click", () => {
       const cash = parseFloat(app.querySelector("#np-cash").value);
       const msg = app.querySelector("#np-msg");
-      if (!(cash >= 100)) { msg.textContent = "Starting cash needs to be at least $100."; app.querySelector("#np-cash").focus(); return; }
+      if (!(cash >= 100) || cash > 1e9) { msg.textContent = cash > 1e9 ? "Keep starting cash at $1 billion or less." : "Starting cash needs to be at least $100."; app.querySelector("#np-cash").focus(); return; }
       go({ id: uid(), name: app.querySelector("#np-name").value.trim() || "My paper portfolio", start_cash: cash,
         created: new Date().toISOString().slice(0, 10), txns: [] });
     });
@@ -751,16 +787,16 @@
       const buys = built.txns.filter((t) => t.side === "buy"), sells = built.txns.length - buys.length;
       const spent = buys.reduce((a, t) => a + t.shares * t.price, 0);
       result.innerHTML = `
-        <p><b>${built.txns.length} trade${built.txns.length === 1 ? "" : "s"} ready</b> (${buys.length} buy${buys.length === 1 ? "" : "s"}${sells ? `, ${sells} sell${sells === 1 ? "" : "s"}` : ""}, ${F.money(spent)} bought)
+        <p><b>${built.txns.length} trade${built.txns.length === 1 ? "" : "s"} ready</b> (${buys.length} buy${buys.length === 1 ? "" : "s"}${sells ? `, ${sells} sell${sells === 1 ? "" : "s"}` : ""}, ${M(spent)} bought)
           from ${F.esc(origin?.label || "your data")}, header on line ${read.headerLine}.
           ${skipped.length ? `<span class="down">${skipped.length} row${skipped.length === 1 ? "" : "s"} skipped.</span>` : ""}
-          ${target ? "" : `Starting cash: <b>${F.money(cash)}</b>${$("im-cashmode").value === "auto" ? " (just enough)" : ""}.`}</p>
-        ${err ? `<p class="preview error">${F.esc(err)}${target ? ` "${F.esc(target.name)}" started with ${F.money(target.start_cash)}.` : " Choose \"Just enough for the buys\" or a larger amount."}</p>` : ""}
+          ${target ? "" : `Starting cash: <b>${M(cash)}</b>${$("im-cashmode").value === "auto" ? " (just enough)" : ""}.`}</p>
+        ${err ? `<p class="preview error">${priv(F.esc(err))}${target ? ` "${F.esc(target.name)}" started with ${M(target.start_cash)}.` : " Choose \"Just enough for the buys\" or a larger amount."}</p>` : ""}
         ${built.txns.length ? `<div class="table-wrap im-rows" style="max-height:340px"><table><thead><tr><th>Date</th><th>Ticker</th><th>Type</th><th class="r">Shares</th><th class="r">Price</th><th class="r">Amount</th><th class="r">Stop</th><th class="r">Target</th></tr></thead>
           <tbody>${built.txns.map((t) => `<tr><td class="num">${F.date(t.date)}</td><td>${tickerCell(t.ticker, meta)}</td>
             <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span></td>
-            <td class="r num">${F.num(t.shares, 4)}</td><td class="r num">${F.money(t.price)}</td><td class="r num">${F.money(t.shares * t.price)}</td>
-            <td class="r num">${t.stop ? F.money(t.stop) : "—"}</td><td class="r num">${t.target ? F.money(t.target) : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
+            <td class="r num">${H(SH(t.shares))}</td><td class="r num">${M(t.price)}</td><td class="r num">${M(t.shares * t.price)}</td>
+            <td class="r num">${t.stop ? M(t.stop) : "—"}</td><td class="r num">${t.target ? M(t.target) : "—"}</td></tr>`).join("")}</tbody></table></div>` : ""}
         ${skipped.length ? `<details style="margin-top:10px" ${built.txns.length ? "" : "open"}><summary class="small">Skipped rows</summary><ul class="small">
           ${skipped.map((x) => `<li>Line ${x.line}${x.ticker ? ` (${F.esc(x.ticker)})` : ""}: ${F.esc(x.reason)}</li>`).join("")}</ul></details>` : ""}
         <button class="btn primary" id="im-go" style="margin-top:12px" ${err || !built.txns.length ? "disabled" : ""}>
@@ -814,5 +850,18 @@
   }
 
   // read-only helpers for the Alerts page
-  window.Paper = { loadState, replay };
+  /** Check portfolios from a backup before restoring them. Returns a reason it can't be used, or null. */
+  function check(s) {
+    if (!s || !Array.isArray(s.portfolios)) return "that doesn't look like a StockScope backup.";
+    if (!s.portfolios.length) return "that backup has no portfolios in it, so there's nothing to restore.";
+    for (const x of s.portfolios) {
+      if (!x || typeof x !== "object" || !x.id || !(x.start_cash > 0) || !Array.isArray(x.txns)) return "that doesn't look like a StockScope backup: a portfolio is missing its id, starting cash or trades.";
+      const bad = x.txns.find((t) => !t || !/^\d{4}-\d{2}-\d{2}$/.test(t.date) || typeof t.ticker !== "string" || !["buy", "sell"].includes(t.side) || !(t.shares > 0) || !(t.price > 0) || !(t.spy_price > 0));
+      if (bad) return `a trade in "${String(x.name || "a portfolio")}" is incomplete (it needs a date, ticker, buy or sell, shares and prices).`;
+      const e = replay(x).error;
+      if (e) return `"${String(x.name || "a portfolio")}" doesn't add up: ${e}`;
+    }
+    return null;
+  }
+  window.Paper = { loadState, replay, check };
 })();

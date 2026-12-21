@@ -13,10 +13,10 @@
     ticker: ["ticker", "symbol", "tickersymbol", "stock", "stockticker", "stocksymbol", "code"],
     side: ["action", "side", "type", "transaction", "transactiontype", "buysell", "buyorsell", "trade", "tradetype", "order"],
     shares: ["shares", "quantity", "qty", "units", "numberofshares", "noofshares", "sharecount", "sharesbought", "shareqty", "amountofshares"],
-    amount: ["amount", "dollars", "usd", "amountusd", "invested", "amountinvested", "investment", "totalcost", "costbasis", "cost",
+    amount: ["amount", "dollars", "usd", "amountusd", "invested", "amountinvested", "investment", "totalcost", "costbasis", "costbasistotal", "totalcostbasis", "cost",
       "total", "totalamount", "positionsize", "allocation", "buyamount", "dollaramount", "moneyinvested"],
     price: ["price", "pricepershare", "sharesprice", "fillprice", "buyprice", "purchaseprice", "entryprice", "entry", "avgcost",
-      "averagecost", "avgprice", "averageprice", "costpershare", "executionprice", "tradeprice", "priceusd", "unitprice"],
+      "averagecost", "averagecostbasis", "avgcostbasis", "costbasispershare", "averagecostpershare", "avgprice", "averageprice", "costpershare", "executionprice", "tradeprice", "priceusd", "unitprice"],
     stop: ["stop", "stoploss", "stopprice", "stoplossprice", "sl", "stoplevel"],
     target: ["target", "targetprice", "selltarget", "sellprice", "takeprofit", "tp", "pricetarget", "exittarget"],
     note: ["note", "notes", "reason", "why", "thesis", "comment", "comments", "memo", "description"],
@@ -149,6 +149,9 @@
       const line = header + i + 2;          // 1-based, counting the header
       const rawT = get(r, "ticker");
       if (!rawT || /^(total|totals|cash|sum|pending.*)$/i.test(rawT.trim())) return;   // blank / summary rows
+      if (/\*\*$/.test(rawT.trim()) || /money\s*market/i.test(r.join(" "))) {   // brokerage cash sweep, e.g. SPAXX**
+        issues.push({ line, ticker: rawT, reason: "Cash in a money-market fund: left out. Add it to your starting cash if you want it counted" }); return;
+      }
       const ticker = normTicker(rawT);
       if (!ticker) { issues.push({ line, ticker: rawT, reason: "Not a ticker symbol" }); return; }
       const side = parseSide(get(r, "side"));

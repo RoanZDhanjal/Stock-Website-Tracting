@@ -99,9 +99,17 @@ h1, h2, h3, .brand span { font-family: var(--font-head); }
 .nav-more-menu a { padding: 9px 12px; border-radius: 8px; color: var(--text); font-weight: 500; }
 .nav-more-menu a:hover { background: var(--surface-2); text-decoration: none; }
 .nav-more-menu a.active { color: var(--accent); background: var(--accent-soft); }
-@media (min-width: 981px) { .nav .nav-extra { display: none; } }
-@media (max-width: 980px) { .nav-more { display: none; } }
-@media (max-width: 1520px) and (min-width: 981px) {
+@media (max-width: 760px) { .nav-more { display: none; } }   /* phones use the bottom tab bar's More */
+/* 761-1180px: the links and More move to a second row, so nothing is cut off or hidden in a scroll */
+@media (max-width: 1180px) and (min-width: 761px) {
+  .topbar-inner { flex-wrap: wrap; height: auto; padding-top: 10px; gap: 4px 12px; }
+  .topbar-inner > .brand { order: 0; } .topbar-inner > .search { order: 1; } .topbar-inner > .theme-toggle { order: 2; }
+  .topbar-inner::after { content: ""; order: 3; flex-basis: 100%; height: 0; }
+  .nav { order: 4; overflow: visible; padding-bottom: 8px; }
+  .nav-more { order: 5; padding-bottom: 8px; }
+  .nav a { padding: 6px 9px; }
+}
+@media (max-width: 1520px) and (min-width: 1181px) {
   .topbar-inner { gap: 14px; }
   .nav { gap: 0; }
   .nav a { padding: 6px 8px; }
@@ -116,7 +124,7 @@ h1, h2, h3, .brand span { font-family: var(--font-head); }
 .search-key { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); font: 600 .72rem/1 system-ui, sans-serif; color: var(--text-2); border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px; background: var(--surface); pointer-events: none; }
 .search input:focus + .search-key, .search input:not(:placeholder-shown) + .search-key { display: none; }
 .search-list { position: absolute; right: 0; top: calc(100% + 6px); width: max(100%, 360px); max-height: min(70vh, 420px); overflow-y: auto; margin: 0; padding: 6px; list-style: none;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(16, 24, 40, .16); z-index: 30; }
+  background: var(--menu-bg, var(--surface)); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(16, 24, 40, .16); z-index: 30; }
 .search-list li[role=option] { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
 .search-list li[role=option] b { font-variant-numeric: tabular-nums; }
 .search-list .sr-co { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -263,9 +271,6 @@ tbody tr:hover { background: var(--surface-2); }
 table.bt td:first-child { white-space: normal; }
 @media (max-width: 980px) {
   .cols-3, .cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .topbar-inner { flex-wrap: wrap; height: auto; padding-top: 10px; gap: 8px 12px; }
-  .nav { order: 3; width: 100%; overflow-x: auto; padding-bottom: 6px; }
-  .nav a { flex: none; }
   .search input { width: 170px; }
 }
 @media (max-width: 640px) {
@@ -636,11 +641,7 @@ a.theme-toggle:hover { text-decoration: none; }
 /* privacy: blur dollar amounts in the paper portfolio; point at one (or tap it) to peek */
 :root[data-privacy] .money { filter: blur(7px); transition: filter .15s; }
 :root[data-privacy] .money:hover, :root[data-privacy] .money:focus { filter: none; outline: none; }
-:root[data-privacy] #pf-chart svg text, :root[data-privacy] #pf-chart .tooltip { filter: blur(5px); }
-/* the trade preview, the message after a trade and the import preview carry share counts and amounts too */
-:root[data-privacy] #t-preview, :root[data-privacy] .pf-flash, :root[data-privacy] .im-rows { filter: blur(6px); transition: filter .15s; }
-:root[data-privacy] #t-preview:hover, :root[data-privacy] .pf-flash:hover, :root[data-privacy] .im-rows:hover,
-:root[data-privacy] #t-preview:focus-within, :root[data-privacy] .im-rows:focus-within { filter: none; }
+:root[data-privacy] #pf-chart .ylab, :root[data-privacy] #pf-chart .tooltip .tip-v { filter: blur(5px); }
 #pf-privacy[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 /* detail level */
 .beg { display: none; }
@@ -789,3 +790,28 @@ a.theme-toggle:hover { text-decoration: none; }
 .set-jump a:hover { background: var(--surface-2); }
 h2.set-group { margin: 28px 0 12px; font-size: 1.15rem; scroll-margin-top: 80px; }
 .settings h3 { margin-top: 0; }
+.pf-hist .hist-sub { display: block; }
+.pf-hist .note-cell { max-width: 260px; }
+.pf-hist td { vertical-align: top; }
+.pf-hist .undo-msg { white-space: normal; max-width: 0; }
+/* deep links (#/about?s=privacy, a fund, a settings card) land below the sticky header, not under it */
+:root { --head-h: 76px; }
+@media (max-width: 1180px) and (min-width: 761px) { :root { --head-h: 116px; } }
+@media (max-width: 760px) { :root { --head-h: 68px; } }
+#app [id], #app h1, #app h2, #app h3 { scroll-margin-top: var(--head-h); }
+#app h1[tabindex="-1"]:focus { outline: none; }
+/* screener: the table scrolls sideways only; on phones the page itself scrolls down */
+.screen-wrap { max-height: 70vh; }
+@media (max-width: 760px) {
+  .screen-wrap { max-height: none; }
+  #screen .co { display: none; }
+}
+@media (max-width: 760px) { #screen th:nth-child(-n+2), #screen td:nth-child(-n+2) { padding-left: 4px; padding-right: 4px; } }
+.pf-hist .hist-date { display: none; }
+@media (max-width: 760px) {
+  .pf-hist th:first-child, .pf-hist td:first-child:not([colspan]) { display: none; }
+  .pf-hist .hist-date { display: inline; }
+  .pf-hist .note-cell { max-width: 160px; }
+  .pf-hist td, .pf-hist th { padding-left: 6px; padding-right: 6px; }
+}
+@media (max-width: 760px) { .pf-hist td:nth-child(2) { white-space: normal; } .pf-hist .note-cell { max-width: 150px; } }

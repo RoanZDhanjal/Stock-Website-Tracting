@@ -115,3 +115,17 @@ test("a Type column of ETF / Stock isn't read as buy / sell", () => {
   const t = I.readRows("Symbol,Type,Quantity\nSPY,Buy,10\nSPY,Sell,4\n");
   assert.deepEqual(t.rows.map((x) => x.side), ["buy", "sell"]);
 });
+
+test("brokerage positions export: cost basis columns, cash sweep left out", () => {
+  const text = [
+    "Account Number,Account Name,Symbol,Description,Quantity,Last Price,Current Value,Cost Basis Total,Average Cost Basis,Type",
+    "X1,Individual,SPAXX**,HELD IN MONEY MARKET,,,$1200.00,,,Cash",
+    'X1,Individual,AAPL,APPLE INC,10,$337.76,"$3,377.60","$1,877.60",$187.76,Cash',
+  ].join("\n");
+  const r = I.readRows(text);
+  assert.equal(r.rows.length, 1);
+  assert.equal(r.rows[0].ticker, "AAPL");
+  assert.equal(r.rows[0].price, 187.76);
+  assert.equal(r.rows[0].amount, 1877.6);
+  assert.match(r.issues[0].reason, /money-market/);
+});

@@ -493,7 +493,7 @@
           tiles.push({ p, x: t.x, y: t.y, w: t.w, h: t.h });
           const fs = clamp(Math.min(t.w / 4.2, t.h / 2.6), 10, 22);
           const showT = t.w >= 34 && t.h >= 22, showV = showT && fs >= 13 && t.h >= fs * 2.6 && t.w >= 46;
-          const val = by === "quant" ? (F_ok(p.r.quant) ? p.r.quant.toFixed(2) : "—") : F_ok(p.r.change_1d) ? (p.r.change_1d >= 0 ? "+" : "−") + Math.abs(p.r.change_1d * 100).toFixed(1) + "%" : "—";
+          const val = by === "quant" ? (F_ok(p.r.quant) ? p.r.quant.toFixed(2) : "—") : F_ok(p.r.change_1d) ? ((p.r.change_1d * 100).toFixed(1) === "0.0" || (p.r.change_1d * 100).toFixed(1) === "-0.0" ? "0.0%" : (p.r.change_1d >= 0 ? "+" : "−") + Math.abs(p.r.change_1d * 100).toFixed(1) + "%") : "—";
           parts.push(`<g class="hm-tile" data-i="${i}" ${fits(p.r, opts.style) ? "" : 'data-faded=""'}><rect x="${(t.x + 1).toFixed(1)}" y="${(t.y + 1).toFixed(1)}" width="${Math.max(0, t.w - 2).toFixed(1)}" height="${Math.max(0, t.h - 2).toFixed(1)}" rx="3" fill="${c.fill}"/>
             ${showT ? `<text x="${(t.x + t.w / 2).toFixed(1)}" y="${(t.y + t.h / 2 + (showV ? -fs * 0.15 : fs * 0.35)).toFixed(1)}" text-anchor="middle" fill="${c.text}" font-size="${fs.toFixed(1)}" font-weight="700">${esc(p.r.ticker)}</text>` : ""}
             ${showV ? `<text x="${(t.x + t.w / 2).toFixed(1)}" y="${(t.y + t.h / 2 + fs * 0.95).toFixed(1)}" text-anchor="middle" fill="${c.text}" font-size="${(fs * 0.68).toFixed(1)}" class="num">${val}</text>` : ""}</g>`);

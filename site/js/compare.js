@@ -105,7 +105,7 @@
     ["The thesis", [
       ["Growth driver", (d) => d.sheet.driver, (v) => F.esc(v), null],
       ["Main risk", (d) => d.sheet.main_risk, (v) => F.esc(v), null],
-      ["Next earnings", (d) => d.next_earnings, (v) => F.esc(v), null],
+      ["Next earnings", (d) => d.next_earnings, (v) => F.date(v), null],
     ]],
   ];
   function pos(v) { return F.ok(v) && v > 0 ? v : null; }

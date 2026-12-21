@@ -8,6 +8,7 @@
 
   function pct(v, digits = 1, signed = true) {
     if (!ok(v)) return "—";
+    if (+(v * 100).toFixed(digits) === 0) v = 0;   // never "-0.0%"
     const s = (v * 100).toFixed(digits);
     return (signed && v > 0 ? "+" : "") + s + "%";
   }
@@ -15,6 +16,7 @@
   /** Signed % wrapped in an up/down span with an arrow, so direction never relies on color alone. */
   function delta(v, digits = 1) {
     if (!ok(v)) return '<span class="muted">—</span>';
+    if (+(v * 100).toFixed(digits) === 0) v = 0;
     const cls = v > 0 ? "up" : v < 0 ? "down" : "muted";
     const arrow = v > 0 ? "▲" : v < 0 ? "▼" : "";
     return `<span class="num ${cls}">${arrow ? `<span aria-hidden="true" style="font-size:.7em">${arrow}</span> ` : ""}${pct(v, digits)}</span>`;
@@ -55,10 +57,10 @@
     return `<span class="status s-${s}"><span class="icon" aria-hidden="true">${icon}</span>${esc(level)}${ok(score) ? ` <span class="muted num">${score.toFixed(1)}</span>` : ""}</span>`;
   }
 
-  const SHORT = { "BUY / HOLD": "Buy / hold", "BUY THE DIP": "Buy the dip", "HOLD - DON'T CHASE": "Don't chase",
-    "WAIT": "Wait", "WAIT - BREAKING DOWN": "Breaking down", "AVOID / REDUCE": "Avoid" };
-  const LONG = { "BUY / HOLD": "Buy or hold", "BUY THE DIP": "Buy the dip", "HOLD - DON'T CHASE": "Hold, don't chase",
-    "WAIT": "Wait", "WAIT - BREAKING DOWN": "Wait, it's breaking down", "AVOID / REDUCE": "Avoid or reduce" };
+  // one name per signal everywhere on the site (the Method page uses the same words)
+  const NAMES = { "BUY / HOLD": "Buy / hold", "BUY THE DIP": "Buy the dip", "HOLD - DON'T CHASE": "Hold, don't chase",
+    "WAIT": "Wait", "WAIT - BREAKING DOWN": "Wait, breaking down", "AVOID / REDUCE": "Avoid / reduce" };
+  const signalName = (action) => NAMES[action] || action;
   function signal(action, short = false) {
     if (!action) return '<span class="muted">—</span>';
     let s = "warning", icon = "–";
@@ -66,7 +68,7 @@
     else if (action.startsWith("AVOID")) { s = "critical"; icon = "↓"; }
     else if (action.startsWith("HOLD")) { s = "serious"; icon = "="; }
     else if (action.includes("BREAKING")) { s = "serious"; icon = "↘"; }
-    const text = short ? (SHORT[action] || action) : (LONG[action] || action);
+    const text = signalName(action);
     return `<span class="status s-${s}" title="${esc(action)}"><span class="icon" aria-hidden="true">${icon}</span>${esc(text)}</span>`;
   }
 
@@ -86,7 +88,7 @@
     return short ? md : `${md}, ${m[1]}`;
   }
 
-  const F = { ok, esc, pct, delta, money, compact, num, ratio, grade, risk, signal, trend, date };
+  const F = { ok, esc, pct, delta, money, compact, num, ratio, grade, risk, signal, signalName, trend, date };
   if (typeof window !== "undefined") window.F = F;
   if (typeof module !== "undefined") module.exports = F;
 })();

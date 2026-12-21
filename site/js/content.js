@@ -51,7 +51,7 @@ window.LEARN_HTML = `
     <li><b>Core and satellite:</b> 80-90% in broad index funds, 10-20% in stocks or sector funds you research.</li>
     <li><b>Position size:</b> keep any one stock under about 5% of your portfolio.</li>
     <li><b>Diversify:</b> many of the fastest growers on this list depend on AI spending, so owning several is less diversified than it looks.
-      Use the <a href="#/">heat map</a> to see how categories move together.</li>
+      Use the <a href="#/market">heat map on the Market page</a> to see how sectors move together.</li>
     <li><b>Time in the market:</b> $200 a month at 8% grows to about $700,000 over 40 years, of which only $96,000 is your own money.</li>
   </ul>
 
@@ -187,7 +187,7 @@ window.METHOD_HTML = `
       Each build checks it once and carries earlier estimate alerts over from the published site for 30 days. After a cut or raise alert,
       the stock gets no new one in the same direction for 6 days, so one change isn't repeated all week.</li>
   </ul>
-  <p>The Alerts page shows the last 20 trading days. "For you" alerts are worked out in your browser: a paper-portfolio holding at or below its stop or at or above its target,
+  <p>The Alerts page shows the last 20 trading days. "For you" alerts are worked out in your browser: a holding in any of your paper portfolios at or below its stop or at or above its target,
     earnings within 7 days for stocks you star or hold, and the latest signal change and estimate cut or raise for each of them in the last 5 trading days.
     Signals near a moving average can flip back and forth for a few days; that is a reason to wait for confirmation, not to trade on every change.</p>
 
@@ -250,7 +250,7 @@ window.ABOUT_HTML = () => `
       <span id="count-pref"></span></li>`
       : `<li><b>No accounts, cookies, ads or analytics.</b> The site is a set of static files; there is no ${SITE.name} server that receives your data.</li>`}
     <li><b>Your watchlist, paper portfolios and settings are saved in your browser</b> (local storage) on this device only. Clearing your browser data deletes them;
-      use <i>Download trades (CSV)</i> or <i>Copy full backup</i> on the Portfolio page to keep a copy.</li>
+      use <i>Download a backup</i> in <a href="#/settings?s=backup">Settings</a> to keep a copy of everything, portfolios included.</li>
     <li><b>Imported files and pasted cells</b> are read inside your browser and never uploaded.</li>
     <li><b>Linked Google Sheets</b> are fetched by your browser directly from Google, so Google sees that request under its own privacy policy.
       A sheet has to be shared as "anyone with the link" for this to work, which means anyone who has the link can view it: don't put account numbers or personal details in it.</li>
