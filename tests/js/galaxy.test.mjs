@@ -41,3 +41,36 @@ test("layout fits the axes to the data and keeps every point inside the box", ()
   assert.equal(by.DDD.noGrowth, true);
   assert.equal(by.DDD.size, 0.12, "no market cap: default size");
 });
+
+test("squarify fills the rectangle exactly, with no overlaps", () => {
+  const items = [6, 6, 4, 3, 2, 2, 1].map((value, i) => ({ value, i }));
+  const rects = G.squarify(items, { x: 0, y: 0, w: 600, h: 400 });
+  assert.equal(rects.length, items.length);
+  const area = rects.reduce((a, r) => a + r.w * r.h, 0);
+  assert.ok(Math.abs(area - 600 * 400) < 1e-6, "areas add up to the box");
+  for (const r of rects) {
+    assert.ok(r.x >= -1e-9 && r.y >= -1e-9 && r.x + r.w <= 600 + 1e-9 && r.y + r.h <= 400 + 1e-9, "inside the box");
+    assert.ok(Math.abs((r.w * r.h) / (600 * 400) - r.item.value / 24) < 1e-9, "area matches value");
+  }
+  for (let a = 0; a < rects.length; a++) for (let b = a + 1; b < rects.length; b++) {
+    const p = rects[a], q = rects[b];
+    const overlap = Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > 1e-6 && Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > 1e-6;
+    assert.ok(!overlap, `tiles ${a} and ${b} overlap`);
+  }
+  assert.deepEqual(G.squarify([], { x: 0, y: 0, w: 10, h: 10 }), []);
+});
+
+test("map corners split at risk 6 and quant 3.5", () => {
+  assert.equal(G.corner({ quant: 3.6, risk_score: 4 }), 0);
+  assert.equal(G.corner({ quant: 3.5, risk_score: 6.5 }), 1);
+  assert.equal(G.corner({ quant: 2.9, risk_score: 6 }), 2);
+  assert.equal(G.corner({ quant: 2, risk_score: 9 }), 3);
+});
+
+test("heat colors run from the neutral middle to each pole, with readable text", () => {
+  const neg = "#E0435F", mid = "#2A2346", pos = "#14A396";
+  assert.equal(G.heatColor(0, neg, mid, pos).fill, "rgb(42,35,70)");
+  assert.equal(G.heatColor(1, neg, mid, pos).fill, "rgb(20,163,150)");
+  assert.equal(G.heatColor(-5, neg, mid, pos).fill, "rgb(224,67,95)", "clamped past the pole");
+  assert.equal(G.heatColor(0, neg, mid, pos).text, "#fff", "white on the dark middle");
+});

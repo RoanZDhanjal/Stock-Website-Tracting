@@ -37,7 +37,8 @@
     const rows = Object.fromEntries([...s.stocks, ...(s.extra || []).map((e) => ({ ...e, company: e.name })),
       ...s.benchmarks.map((b) => ({ ...b, company: `${b.name} index fund` }))].map((r) => [r.ticker, r]));
     const out = [];
-    for (const [t, h] of Object.entries(held)) {
+    const on = (k) => !window.Prefs || Prefs.alertOn(k);
+    if (on("stops")) for (const [t, h] of Object.entries(held)) {
       const r = rows[t];
       if (!r) continue;
       const base = { ticker: t, company: r.company, noLink: !researched.has(t) };
@@ -49,7 +50,7 @@
     for (const t of mine) {
       const r = rows[t];
       if (!r) continue;
-      if (r.next_earnings) {
+      if (r.next_earnings && on("earnings")) {
         const n = daysBetween(s.as_of, r.next_earnings);
         if (n >= 0 && n <= 7) out.push({ ticker: t, company: r.company, severity: "warning", title: `Earnings ${n === 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`}`, detail: `Reports ${niceDate(r.next_earnings)}. Prices often jump either way on results.` });
       }
@@ -59,7 +60,7 @@
     const done = new Set();
     for (const a of s.alerts || []) {
       const key = a.ticker + " " + a.type;
-      if (mine.has(a.ticker) && (a.type === "signal" || a.type === "estimate" || a.type === "estimate_up") && lastDays.includes(a.date) && !done.has(key)) {
+      if (mine.has(a.ticker) && (a.type === "signal" || a.type === "estimate" || a.type === "estimate_up") && lastDays.includes(a.date) && !done.has(key) && on(a.type)) {
         done.add(key);
         out.push({ ...a, detail: `${niceDate(a.date)} · ${a.detail}` });
       }
@@ -95,10 +96,13 @@
     const days = [...new Set(feedAll.map((a) => a.date))].sort().reverse();
     const scope = params.get("scope") || "all";
     const span = +(params.get("days") || 5);
-    const types = new Set((params.get("types") || Object.keys(TYPES).join(",")).split(",").filter((t) => TYPES[t]));
+    const wanted = Object.keys(TYPES).filter((t) => Prefs.alertOn(t));
+    const types = new Set((params.get("types") || (wanted.length ? wanted : Object.keys(TYPES)).join(",")).split(",").filter((t) => TYPES[t]));
+    const mySectors = Prefs.sectors(), sectorOf = Object.fromEntries(s.stocks.map((r) => [r.ticker, Galaxy.groupOf(r.category)]));
     const me = personal(s);
 
-    const inScope = (a) => scope === "all" || (scope === "watch" ? me.wl.has(a.ticker) : scope === "paper" ? a.ticker in me.held : true);
+    const inScope = (a) => scope === "all" || (scope === "watch" ? me.wl.has(a.ticker) : scope === "paper" ? a.ticker in me.held
+      : scope === "sectors" ? mySectors.includes(sectorOf[a.ticker]) : true);
     const window_ = new Set(days.slice(0, span));
     const feed = feedAll.filter((a) => window_.has(a.date) && inScope(a) && types.has(a.type));
 
@@ -116,7 +120,8 @@
     const byDate = {};
     feed.forEach((a) => (byDate[a.date] = byDate[a.date] || []).push(a));
     const scopeEmpty = scope === "watch" && !me.wl.size ? "Your watchlist is empty. Star (☆) stocks anywhere on the site to follow them here."
-      : scope === "paper" && !Object.keys(me.held).length ? 'No open positions in your paper portfolio. <a href="#/portfolio">Open the paper portfolio</a>.' : "";
+      : scope === "paper" && !Object.keys(me.held).length ? 'No open positions in your paper portfolio. <a href="#/portfolio">Open the paper portfolio</a>.'
+      : scope === "sectors" && !mySectors.length ? 'Pick the sectors you care about in <a href="#/settings">Settings</a> to filter alerts by them.' : "";
 
     app.innerHTML = `
       <section class="hero">
@@ -130,14 +135,14 @@
         <h2>For you</h2>
         <p class="card-sub">From your watchlist (${me.wl.size} stock${me.wl.size === 1 ? "" : "s"}) and paper portfolio
           (${Object.keys(me.held).length} position${Object.keys(me.held).length === 1 ? "" : "s"}): stop-loss and target hits, earnings in the next week, and signal changes and estimate changes in the last 5 days.
-          Saved in this browser only.</p>
+          Saved in this browser only. <a href="#/settings">Choose which alerts you get</a>.</p>
         ${me.items.length ? `<ul class="alert-list">${me.items.map((a) => alertRow(a)).join("")}</ul>`
           : me.mine.size ? '<p class="muted">Nothing needs your attention right now.</p>'
           : '<p class="muted">Star (☆) stocks or open a <a href="#/portfolio">paper portfolio</a> and their alerts will show up here.</p>'}
       </div>
 
       <div class="filters alert-filters" style="margin-top:16px">
-        <div class="seg" role="group" aria-label="Which stocks">${[["all", "All stocks"], ["watch", "My watchlist"], ["paper", "Paper holdings"]]
+        <div class="seg" role="group" aria-label="Which stocks">${[["all", "All stocks"], ["watch", "My watchlist"], ["paper", "Paper holdings"], ["sectors", "My sectors"]]
           .map(([k, l]) => `<a class="seg-a ${scope === k ? "on" : ""}" href="${set("scope", k)}">${l}</a>`).join("")}</div>
         <div class="seg" role="group" aria-label="Period">${[[1, "Latest day"], [5, "5 days"], [20, "20 days"]]
           .map(([k, l]) => `<a class="seg-a ${span === k ? "on" : ""}" href="${set("days", k)}">${l}</a>`).join("")}</div>

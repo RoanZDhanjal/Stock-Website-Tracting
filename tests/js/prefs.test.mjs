@@ -95,3 +95,32 @@ test("Aurora is the default look; only Classic is stored", () => {
   assert.equal(P.look(), "aurora");
   localStorage.removeItem("stockscope.look");
 });
+
+test("display settings store only non-default values", () => {
+  P.setAccent("pink"); assert.equal(P.accent(), "pink");
+  P.setAccent("violet"); assert.equal(localStorage.getItem("stockscope.accent"), null);
+  P.setAccent("rainbow"); assert.equal(P.accent(), "violet");
+  P.setLevel("pro"); assert.equal(P.level(), "pro"); P.setLevel("standard"); assert.equal(localStorage.getItem("stockscope.level"), null);
+  P.setTextSize("larger"); assert.equal(P.textSize(), "larger"); P.setTextSize("huge"); assert.equal(P.textSize(), "normal");
+  P.setCalm(true); assert.equal(P.calm(), true); P.setCalm(false); assert.equal(P.calm(), false);
+  P.setPrivacy(true); assert.equal(P.privacy(), true); P.setPrivacy(false); assert.equal(localStorage.getItem("stockscope.privacy"), null);
+});
+
+test("Home layout keeps every section once, and resets to default when nothing is changed", () => {
+  assert.deepEqual(P.homeLayout().order, ["mine", "picks", "map", "today"]);
+  P.setHomeLayout(["map", "bogus", "map", "today"], new Set(["mine", "nope"]));
+  const h = P.homeLayout();
+  assert.deepEqual(h.order, ["map", "today", "mine", "picks"]);
+  assert.deepEqual([...h.off], ["mine"]);
+  P.setHomeLayout(["mine", "picks", "map", "today"], new Set());
+  assert.equal(localStorage.getItem("stockscope.home"), null);
+});
+
+test("start page, sectors and alert choices", () => {
+  P.setStartPage("market"); assert.equal(P.startPage(), "market");
+  P.setStartPage("evil"); assert.equal(P.startPage(), "");
+  P.setSectors([3, 0, 3, 9]); assert.deepEqual(P.sectors(), [0, 3]);
+  P.setSectors([0, 1, 2, 3, 4]); assert.deepEqual(P.sectors(), [], "all five is the same as none");
+  P.setAlertOn("move", false); assert.equal(P.alertOn("move"), false); assert.equal(P.alertOn("signal"), true);
+  P.setAlertOn("move", true); assert.equal(localStorage.getItem("stockscope.alerts.off"), null);
+});

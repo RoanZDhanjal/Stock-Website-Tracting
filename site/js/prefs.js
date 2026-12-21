@@ -3,7 +3,9 @@
    everything StockScope keeps here. No accounts and nothing sent anywhere. */
 (function () {
   const P = "stockscope.";
-  const KEYS = { risk: P + "risk", colors: P + "colors", screens: P + "screens", seen: P + "seen", look: P + "look" };
+  const KEYS = { risk: P + "risk", colors: P + "colors", screens: P + "screens", seen: P + "seen", look: P + "look",
+    accent: P + "accent", level: P + "level", text: P + "text", calm: P + "calm", privacy: P + "privacy",
+    home: P + "home", start: P + "start", sectors: P + "sectors", alertsOff: P + "alerts.off" };
   const store = typeof localStorage !== "undefined" ? localStorage : null;
   const get = (k) => { try { return store ? store.getItem(k) : null; } catch { return null; } };
   const set = (k, v) => { try { v === null || v === undefined ? store.removeItem(k) : store.setItem(k, v); } catch { /* storage full or blocked */ } };
@@ -47,6 +49,72 @@
     });
   }
   const setLook = (l) => { set(KEYS.look, l === "classic" ? "classic" : null); applyLook(); };
+
+
+  // ---------- display: accent color, detail level, text size, calm mode, privacy ----------
+  const ACCENTS = { violet: "Violet", cyan: "Cyan", pink: "Pink", lime: "Lime" };
+  const LEVELS = {
+    beginner: { name: "Beginner", note: "Hides the advanced numbers (RSI, short interest, fund filings, backtests) and adds plain-English notes." },
+    standard: { name: "Standard", note: "Everything, with the usual spacing." },
+    pro: { name: "Pro", note: "Everything, in tighter tables and cards so more fits on screen." },
+  };
+  const TEXT_SIZES = { normal: "Normal", large: "Large", larger: "Larger" };
+  const accent = () => (ACCENTS[get(KEYS.accent)] ? get(KEYS.accent) : "violet");
+  const level = () => (LEVELS[get(KEYS.level)] ? get(KEYS.level) : "standard");
+  const textSize = () => (TEXT_SIZES[get(KEYS.text)] ? get(KEYS.text) : "normal");
+  const calm = () => get(KEYS.calm) === "1";
+  const privacy = () => get(KEYS.privacy) === "1";
+  function applyDisplay() {
+    if (typeof document === "undefined") return;
+    const d = document.documentElement.dataset;
+    const put = (k, v) => { if (v) d[k] = v; else delete d[k]; };
+    put("accent", accent() === "violet" ? "" : accent());
+    put("level", level() === "standard" ? "" : level());
+    put("text", textSize() === "normal" ? "" : textSize());
+    if (calm()) d.calm = ""; else delete d.calm;
+    if (privacy()) d.privacy = ""; else delete d.privacy;
+  }
+  const setAccent = (v) => { set(KEYS.accent, ACCENTS[v] && v !== "violet" ? v : null); applyDisplay(); };
+  const setLevel = (v) => { set(KEYS.level, LEVELS[v] && v !== "standard" ? v : null); applyDisplay(); };
+  const setTextSize = (v) => { set(KEYS.text, TEXT_SIZES[v] && v !== "normal" ? v : null); applyDisplay(); };
+  const setCalm = (on) => { set(KEYS.calm, on ? "1" : null); applyDisplay(); };
+  const setPrivacy = (on) => { set(KEYS.privacy, on ? "1" : null); applyDisplay(); };
+
+  // ---------- Home: which sections show, in what order ----------
+  const HOME_SECTIONS = { mine: "My stocks", picks: "Best rated for your risk", map: "Stock map preview", today: "Today panel" };
+  function homeLayout() {
+    const v = json(KEYS.home, {}) || {};
+    const ids = Object.keys(HOME_SECTIONS);
+    const order = [...new Set([...(Array.isArray(v.order) ? v.order : []).filter((k) => ids.includes(k)), ...ids])];
+    return { order, off: new Set((Array.isArray(v.off) ? v.off : []).filter((k) => ids.includes(k))) };
+  }
+  function setHomeLayout(order, off) {
+    const ids = Object.keys(HOME_SECTIONS), clean = [...new Set(order.filter((k) => ids.includes(k)))];
+    const offList = [...off].filter((k) => ids.includes(k));
+    const isDefault = clean.join() === ids.join() && !offList.length;
+    set(KEYS.home, isDefault ? null : JSON.stringify({ order: clean, off: offList }));
+  }
+
+  // ---------- start page ----------
+  const START_PAGES = { "": "Home", market: "Market", galaxy: "Galaxy", screener: "Screener", portfolio: "Paper portfolio", alerts: "Alerts" };
+  const startPage = () => (START_PAGES[get(KEYS.start)] !== undefined && get(KEYS.start) ? get(KEYS.start) : "");
+  const setStartPage = (v) => set(KEYS.start, v && START_PAGES[v] !== undefined ? v : null);
+
+  // ---------- sectors you care about (Galaxy group numbers 0-4) ----------
+  const sectors = () => [...new Set((json(KEYS.sectors, []) || []).filter((n) => Number.isInteger(n) && n >= 0 && n < 5))].sort();
+  const setSectors = (list) => { const v = [...new Set(list.filter((n) => Number.isInteger(n) && n >= 0 && n < 5))].sort(); set(KEYS.sectors, v.length && v.length < 5 ? JSON.stringify(v) : null); };
+
+  // ---------- which alerts to show ----------
+  const ALERT_CHOICES = {
+    stops: "Stop-loss and target hits", earnings: "Earnings in the next week", signal: "Signal changes", cross: "Trend crosses", rsi: "RSI extremes",
+    move: "Big moves", high: "52-week highs", insider: "Insider buys", estimate: "Estimate cuts", estimate_up: "Estimate raises",
+  };
+  const alertsOff = () => new Set((json(KEYS.alertsOff, []) || []).filter((k) => ALERT_CHOICES[k]));
+  const alertOn = (type) => !alertsOff().has(type);
+  function setAlertOn(type, on) {
+    const off = alertsOff(); on ? off.delete(type) : off.add(type);
+    set(KEYS.alertsOff, off.size ? JSON.stringify([...off]) : null);
+  }
 
   // ---------- saved screener views ----------
   const SCREEN_FIELDS = ["q", "cat", "sector", "size", "risk", "signal", "trend", "quant", "watch", "sort", "dir"];
@@ -133,9 +201,9 @@
   function restore(data) {
     for (const k of ownKeys()) if (k !== KEEP) store.removeItem(k);
     for (const [k, v] of Object.entries(data)) if (OWN(k)) set(k, v);
-    applyColors(); applyLook();
+    applyColors(); applyLook(); applyDisplay();
   }
-  function clearAll() { for (const k of ownKeys()) if (k !== KEEP) store.removeItem(k); applyColors(); applyLook(); }
+  function clearAll() { for (const k of ownKeys()) if (k !== KEEP) store.removeItem(k); applyColors(); applyLook(); applyDisplay(); }
 
   // a link like https://…/?look=classic#/ switches the look and remembers it
   if (typeof location !== "undefined") {
@@ -144,8 +212,11 @@
   }
   applyColors();   // as early as possible, before the first paint of colored numbers
   applyLook();
+  applyDisplay();
 
-  const API = { LOOKS, look, setLook, applyLook, RISK, riskLevel, setRiskLevel, riskFits, colorMode, setColorMode, applyColors, screens, saveScreen, deleteScreen, cleanQuery,
+  const API = { LOOKS, look, setLook, applyLook,
+    ACCENTS, LEVELS, TEXT_SIZES, accent, level, textSize, calm, privacy, applyDisplay, setAccent, setLevel, setTextSize, setCalm, setPrivacy,
+    HOME_SECTIONS, homeLayout, setHomeLayout, START_PAGES, startPage, setStartPage, sectors, setSectors, ALERT_CHOICES, alertsOff, alertOn, setAlertOn, RISK, riskLevel, setRiskLevel, riskFits, colorMode, setColorMode, applyColors, screens, saveScreen, deleteScreen, cleanQuery,
     SCREEN_FIELDS, rollSeen, changeOf, noteVisit, backup, readBackup, describe, restore, clearAll, ownKeys };
   if (typeof window !== "undefined") window.Prefs = API;
   if (typeof module !== "undefined") module.exports = API;

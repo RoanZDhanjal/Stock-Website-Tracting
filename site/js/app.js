@@ -228,8 +228,9 @@
   const RISK_SHORT = { steady: "Low risk", balanced: "Low + medium", aggressive: "All stocks" };
 
   /** Best-rated stocks that fit a risk style, highest quant score first. */
-  function picksFor(stocks, style, n) {
-    return stocks.filter((r) => F.ok(r.quant) && Prefs.riskFits(r.risk_level, style)).sort((a, b) => b.quant - a.quant).slice(0, n);
+  function picksFor(stocks, style, n, sectors = []) {
+    return stocks.filter((r) => F.ok(r.quant) && Prefs.riskFits(r.risk_level, style) && (!sectors.length || sectors.includes(Galaxy.groupOf(r.category))))
+      .sort((a, b) => b.quant - a.quant).slice(0, n);
   }
   const headlineOf = (r) => Verdict.summarize({ grades: r.grades || {}, risk_level: r.risk_level, risk_score: r.risk_score, trend: r.trend, signal: r.signal }).headline;
   const screenerHref = (style) => `#/screener${Prefs.RISK[style] && Prefs.RISK[style].filter ? "?risk=" + encodeURIComponent(Prefs.RISK[style].filter) : "?risk=any"}`;
@@ -269,50 +270,49 @@
     const mine = stocks.filter((r) => wl.has(r.ticker));
     const seen = Prefs.noteVisit(s.as_of, mine);
     let style = Prefs.riskLevel();
+    const mySectors = Prefs.sectors();
+    let onlyMine = mySectors.length > 0;
+    const { order, off } = Prefs.homeLayout();
 
-    const picksHtml = (st) => `<div class="table-wrap"><table class="pick-table">
+    const picksHtml = (st) => {
+      const secs = onlyMine ? mySectors : [];
+      const list = picksFor(stocks, st, 5, secs);
+      return `${mySectors.length ? `<p class="small muted picks-scope">${onlyMine
+          ? `From your sectors: ${mySectors.map((i) => F.esc(Galaxy.GROUPS[i][0])).join(", ")}. <button type="button" class="linkish" id="picks-all">Show all sectors</button>`
+          : `From every sector. <button type="button" class="linkish" id="picks-all">Only my sectors</button>`}</p>` : ""}
+      ${list.length ? `<div class="table-wrap"><table class="pick-table">
         <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Quant</th><th>Risk</th><th>In one line</th></tr></thead>
-        <tbody>${picksFor(stocks, st, 5).map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
+        <tbody>${list.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
           <td class="r">${quantCell(r.quant)}</td><td>${F.risk(r.risk_level, r.risk_score)}</td><td class="why">${F.esc(headlineOf(r))}</td></tr>`).join("")}</tbody>
-      </table></div>
+      </table></div>` : '<p class="muted">No stocks in your sectors fit this risk level. Try a higher level, or show all sectors.</p>'}
       <p class="small"><a href="${screenerHref(st)}">See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks →</a></p>`;
+    };
 
     const up = stocks.filter((r) => r.change_1d > 0).length;
     const days = [...new Set((s.alerts || []).map((a) => a.date))].sort().reverse();
     const sigs = (s.alerts || []).filter((a) => a.type === "signal" && a.date === days[0]).length;
     const moves = [...stocks].filter((r) => F.ok(r.change_1d)).sort((a, b) => b.change_1d - a.change_1d);
+    const best = stocks.filter((r) => F.ok(r.quant) && F.ok(r.risk_score) && Galaxy.corner(r) === 0).length;
 
-    app.innerHTML = `
-      <div class="home">
-        <div class="home-main">
-          <section class="home-hero">
-            <h1>Growth stocks, graded and explained.</h1>
-            <p>${stocks.length} researched growth stocks, graded every weekday. Every grade shows its math.</p>
-            <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
-              <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Apple or NVDA" aria-label="Search stocks by ticker or company"
-                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
-              <ul class="search-list" id="home-search-list" role="listbox" aria-label="Matching stocks" hidden></ul>
-            </form>
-          </section>
-          ${myStocks(seen, mine)}
-          <section class="card" aria-labelledby="risk-h">
+    const parts = {
+      mine: () => myStocks(seen, mine),
+      picks: () => `<section class="card" aria-labelledby="risk-h">
             <h2 id="risk-h">Best rated for the risk you can take</h2>
             <div class="risk-pick" role="group" aria-labelledby="risk-h">
               ${RISK_ORDER.map((k) => `<button type="button" data-style="${k}" aria-pressed="${style === k}" title="${F.esc(Prefs.RISK[k].blurb)}">
                 <b>${Prefs.RISK[k].name}</b><span>${RISK_SHORT[k]}</span></button>`).join("")}
             </div>
             <div id="picks" aria-live="polite">${picksHtml(style)}</div>
-          </section>
-          <section class="card gx-teaser" aria-labelledby="gx-teaser-h">
-            <a class="gx-mini" id="gx-mini" href="#/galaxy" tabindex="-1" aria-hidden="true"></a>
+          </section>`,
+      map: () => `<section class="card gx-teaser" aria-labelledby="gx-teaser-h">
+            <a class="gx-mini" href="#/galaxy" tabindex="-1" aria-hidden="true">${Galaxy.miniMap(stocks, style)}</a>
             <div>
-              <h2 id="gx-teaser-h">See all ${stocks.length} stocks in 3D</h2>
-              <p class="muted">Risk, rating and growth on three axes, so the strongest stocks for the risk stand out as a cluster. Turn it, zoom in and tap any sphere.</p>
+              <h2 id="gx-teaser-h">See all ${stocks.length} stocks on one map</h2>
+              <p class="muted">Rating against risk. The ${best} strongest stocks for the least risk sit in the top-left corner. Tilt it into 3D or switch to a heat map.</p>
               <a class="btn primary" href="#/galaxy">Open the Galaxy</a>
             </div>
-          </section>
-        </div>
-        <aside class="card home-today" aria-labelledby="today-h">
+          </section>`,
+      today: () => `<aside class="card home-today" aria-labelledby="today-h">
           <h2 id="today-h">Today</h2>
           <p class="card-sub">Market close on ${F.date(s.as_of)}</p>
           ${s.benchmarks.slice(0, 2).map((b) => `<div class="today-row"><span>${F.esc(b.name)}</span><span>${F.delta(b.change_1d, 2)}</span></div>`).join("")}
@@ -327,120 +327,187 @@
             <li><a href="#/portfolio">Practise with pretend money</a></li>
             <li><a href="#/method">How the grades work</a></li>
           </ul>
-        </aside>
-      </div>`;
+        </aside>`,
+    };
+    const mainIds = order.filter((k) => k !== "today" && !off.has(k));
+    const showToday = !off.has("today");
 
-    // the 3D preview loads only once it scrolls into view, and never without WebGL
-    const mini = document.getElementById("gx-mini");
-    if (!Galaxy.webglOK()) mini.remove();
-    else {
-      const io = new IntersectionObserver(async ([en]) => {
-        if (!en.isIntersecting) return;
-        io.disconnect();
-        try { const h = await Galaxy.mount(mini, stocks, { mini: true, style, watch: wl, onPick: () => { location.hash = "#/galaxy"; } }); if (h) { dropGalaxy(); gx = h; } }
-        catch { mini.remove(); }
-      }, { rootMargin: "100px" });
-      io.observe(mini);
-    }
+    app.innerHTML = `
+      <div class="home${showToday ? "" : " no-aside"}">
+        <div class="home-main">
+          <section class="home-hero">
+            <h1>Growth stocks, graded and explained.</h1>
+            <p>${stocks.length} researched growth stocks, graded every weekday. Every grade shows its math.</p>
+            <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
+              <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Apple or NVDA" aria-label="Search stocks by ticker or company"
+                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
+              <ul class="search-list" id="home-search-list" role="listbox" aria-label="Matching stocks" hidden></ul>
+            </form>
+          </section>
+          ${mainIds.map((k) => parts[k]()).join("")}
+          ${!mainIds.length && !showToday ? '<p class="muted">Every Home section is switched off. <a href="#/settings">Choose what Home shows</a>.</p>' : ""}
+        </div>
+        ${showToday ? parts.today() : ""}
+      </div>
+      <p class="small muted home-custom"><a href="#/settings?s=home">Choose what Home shows</a></p>`;
 
     Search.init(() => Promise.resolve(stocks), { form: "home-search", input: "home-search-input", list: "home-search-list", prefix: "hs-", slash: false });
+    const redrawPicks = () => { const el = document.getElementById("picks"); if (el) { el.innerHTML = picksHtml(style); bindPicks(); } };
+    const bindPicks = () => document.getElementById("picks-all")?.addEventListener("click", () => { onlyMine = !onlyMine; redrawPicks(); document.getElementById("picks-all")?.focus(); });
+    bindPicks();
     app.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => {
       style = b.dataset.style;
       Prefs.setRiskLevel(style);
       app.querySelectorAll("[data-style]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.style === style));
-      document.getElementById("picks").innerHTML = picksHtml(style);
+      redrawPicks();
+      const mm = app.querySelector(".gx-mini"); if (mm) mm.innerHTML = Galaxy.miniMap(stocks, style);
       keyboardScroll();
     }));
   }
 
-  // ---------- galaxy (3D map) ----------
-  let gx = null;   // the live 3D view, disposed whenever the page changes
+  // ---------- galaxy: flat map, 3D and heat map ----------
+  let gx = null;   // the live view (map, 3D or heat map), disposed whenever the page or view changes
   const dropGalaxy = () => { if (gx) { gx.dispose(); gx = null; } };
 
   function gxTip(p) {
     const r = p.r, g = r.revenue_growth;
     return `<b>${F.esc(r.ticker)}</b> ${F.esc(r.company)}
       <span class="gx-tip-grp"><i style="background:var(--cat-${p.group + 1})"></i>${F.esc(Galaxy.GROUPS[p.group][0])}</span>
-      <dl><div><dt>Risk</dt><dd>${F.risk(r.risk_level, r.risk_score)}</dd></div>
+      <dl><div><dt>Today</dt><dd>${F.delta(r.change_1d)}</dd></div>
+        <div><dt>Risk</dt><dd>${F.risk(r.risk_level, r.risk_score)}</dd></div>
         <div><dt>Quant</dt><dd class="num">${F.ok(r.quant) ? r.quant.toFixed(2) : "—"}</dd></div>
-        <div><dt>Revenue growth</dt><dd>${F.ok(g) ? F.delta(g, 0) : '<span class="muted">not reported</span>'}${p.clipped ? ' <span class="muted small">(off the scale, shown at the edge)</span>' : ""}</dd></div>
+        <div><dt>Revenue growth</dt><dd>${F.ok(g) ? F.delta(g, 0) : '<span class="muted">not reported</span>'}</dd></div>
         <div><dt>Company size</dt><dd class="num">${F.compact(r.market_cap)}</dd></div></dl>
       <a href="#/stock/${encodeURIComponent(r.ticker)}">Open ${F.esc(r.ticker)}'s page</a>`;
   }
 
-  async function galaxyPage() {
+  const GX_VIEWS = { map: "Map", "3d": "3D", heat: "Heat map" };
+  const GX_HINT = {
+    map: "Point at a bubble for its numbers and click to open it. On a phone, tap once for the numbers. With the map selected, arrow keys step through the stocks and Enter opens one.",
+    "3d": "Drag to turn it, scroll or pinch to zoom, and point at a sphere for its numbers. Click one to open its page; on a phone, tap once for the numbers.",
+    heat: "Bigger tiles are bigger companies. Point at a tile for its numbers and click to open it; on a phone, tap once for the numbers.",
+  };
+
+  const GX_INTRO = {
+    map: (n) => `All ${n} stocks on one map. Further right is riskier and higher up is better rated, so the strongest stocks for the least risk sit in the top-left corner. Bigger bubbles are bigger companies.`,
+    "3d": (n) => `The same map tilted into 3D: revenue growth is the depth, so fast growers sit closer to you. Turn it to see which strong, steady stocks are also growing fastest.`,
+    heat: (n) => `All ${n} stocks as tiles, grouped by sector. Bigger tiles are bigger companies; the color shows today's move or the rating.`,
+  };
+
+  async function galaxyPage(params) {
     setNav("galaxy");
     const s = await summary();
     const stocks = s.stocks, style = Prefs.riskLevel(), wl = watchlist.get();
     const { pts, skipped } = Galaxy.layout(stocks);
-    const hidden = new Set();
+    let view = GX_VIEWS[params.get("view")] ? params.get("view") : "map";
+    let by = params.get("by") === "quant" ? "quant" : "today";
+    const mySectors = Prefs.sectors();
+    const hidden = new Set(mySectors.length ? Galaxy.GROUPS.map((_, i) => i).filter((i) => !mySectors.includes(i)) : []);
+    const has3d = Galaxy.webglOK();
+    if (view === "3d" && !has3d) view = "map";
+
     app.innerHTML = `
       <h1>Galaxy</h1>
-      <p class="muted gx-intro">All ${pts.length} stocks as spheres in 3D. Further right is riskier, higher up is better rated, and closer to you is faster revenue growth.
-        Bigger spheres are bigger companies. The best ratings for the least risk sit up high on the left.</p>
+      <p class="muted gx-intro" id="gx-intro"></p>
       <div class="card gx-card">
         <div class="gx-bar">
-          <div class="gx-groups" role="group" aria-label="Show or hide groups">
-            ${Galaxy.GROUPS.map(([name], i) => `<button type="button" class="gx-grp" data-g="${i}" aria-pressed="true"><i style="background:var(--cat-${i + 1})"></i>${F.esc(name)}</button>`).join("")}
+          <div class="seg gx-views" role="group" aria-label="View">
+            ${Object.entries(GX_VIEWS).filter(([k]) => k !== "3d" || has3d).map(([k, l]) => `<button type="button" data-view="${k}" aria-pressed="${k === view}" class="${k === view ? "on" : ""}">${l}</button>`).join("")}
           </div>
-          <button type="button" class="btn small" id="gx-reset">Reset view</button>
+          <div class="gx-groups" role="group" aria-label="Show or hide groups">
+            ${Galaxy.GROUPS.map(([name], i) => `<button type="button" class="gx-grp" data-g="${i}" aria-pressed="${!hidden.has(i)}"><i style="background:var(--cat-${i + 1})"></i>${F.esc(name)}</button>`).join("")}
+          </div>
         </div>
+        <div class="gx-sub" id="gx-sub"></div>
         <p class="small muted gx-note">${style ? `Stocks outside your <b>${Prefs.RISK[style].name}</b> risk level are faded. <a href="#/settings">Change it</a>.` : `Pick a risk level on <a href="#/">Home</a> or in <a href="#/settings">Settings</a> to fade the stocks that don't fit.`}
-          ${wl.size ? " Rings mark your watchlist." : ""}</p>
-        <div class="gx-stage" id="gx-stage" tabindex="0" role="group" aria-roledescription="3D map"
-          aria-label="3D map of the stocks. Arrow keys turn it, plus and minus zoom, 0 resets the view. The table below lists every stock.">
-          <div class="gx-loading" id="gx-loading">Loading the 3D map…</div>
+          ${wl.size ? " Rings mark your watchlist." : ""}${mySectors.length ? ` Showing <a href="#/settings">your sectors</a>; switch the others on above.` : ""}</p>
+        <div class="gx-stage" id="gx-stage" tabindex="0" role="group" aria-roledescription="stock map" aria-label="Stock map. The table below lists every stock.">
           <div class="gx-tip" id="gx-tip" hidden></div>
         </div>
-        <p class="small muted gx-hint">Drag to turn it, scroll or pinch to zoom, and point at a sphere for its numbers. Click one to open its page; on a phone, tap once for the numbers.</p>
+        <p class="small muted gx-hint" id="gx-hint"></p>
       </div>
       <details class="card gx-table">
         <summary>Every stock as a table</summary>
         <div class="table-wrap"><table>
-          <thead><tr><th>Stock</th><th>Group</th><th class="r">Risk</th><th class="r">Quant</th><th class="r">Revenue growth</th><th class="r">Company size</th></tr></thead>
+          <thead><tr><th>Stock</th><th>Group</th><th>Corner</th><th class="r">Today</th><th class="r">Risk</th><th class="r">Quant</th><th class="r">Revenue growth</th><th class="r">Company size</th></tr></thead>
           <tbody>${[...pts].sort((a, b) => b.r.quant - a.r.quant).map((p) => `<tr><td>${link(p.r.ticker)} <span class="co">${F.esc(p.r.company)}</span></td>
-            <td class="small">${F.esc(Galaxy.GROUPS[p.group][0])}</td><td class="r">${F.risk(p.r.risk_level, p.r.risk_score)}</td>
+            <td class="small">${F.esc(Galaxy.GROUPS[p.group][0])}</td><td class="small">${Galaxy.CORNERS[Galaxy.corner(p.r)][0]}</td><td class="r">${F.delta(p.r.change_1d)}</td>
+            <td class="r">${F.risk(p.r.risk_level, p.r.risk_score)}</td>
             <td class="r num">${p.r.quant.toFixed(2)}</td><td class="r">${F.ok(p.r.revenue_growth) ? F.delta(p.r.revenue_growth, 0) : "—"}</td>
             <td class="r num">${F.compact(p.r.market_cap)}</td></tr>`).join("")}</tbody>
         </table></div>
         ${skipped.length ? `<p class="small muted">Not shown (missing a risk or quant score): ${F.esc(skipped.join(", "))}.</p>` : ""}
       </details>`;
 
-    const stage = document.getElementById("gx-stage"), tip = document.getElementById("gx-tip");
+    const stage = document.getElementById("gx-stage"), tip = document.getElementById("gx-tip"), sub = document.getElementById("gx-sub");
     const showTip = (p, at) => {
-      if (!p) { tip.hidden = true; return; }
+      if (!p || !at) { tip.hidden = true; return; }
       tip.innerHTML = gxTip(p); tip.hidden = false;
       const w = stage.clientWidth, x = Math.min(Math.max(at.x + 14, 8), w - tip.offsetWidth - 8);
       const y = at.y + 14 + tip.offsetHeight > stage.clientHeight ? at.y - tip.offsetHeight - 14 : at.y + 14;
       tip.style.transform = `translate(${x}px, ${Math.max(8, y)}px)`;
     };
     const rel = (e) => { const b = stage.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+    const open = (p) => { location.hash = `#/stock/${encodeURIComponent(p.r.ticker)}`; };
     let pinned = null;
-    try {
-      gx = await Galaxy.mount(stage, stocks, {
-        style, watch: wl, keyTarget: stage,
-        onHover: (p, e) => { if (pinned) return; showTip(p, p ? rel(e) : null); },
-        onPick: (p, e) => {
-          if (p && e.pointerType === "mouse") { location.hash = `#/stock/${encodeURIComponent(p.r.ticker)}`; return; }
-          pinned = p; showTip(p, p ? gx.project(p) : null);
-        },
-      });
-    } catch (err) { console.warn(err); gx = null; }
-    if (!document.getElementById("gx-stage")) { dropGalaxy(); return; }   // the visitor left while it loaded
-    document.getElementById("gx-loading").remove();
-    if (!gx) {
-      stage.classList.add("flat"); stage.removeAttribute("tabindex"); stage.removeAttribute("aria-roledescription");
-      stage.insertAdjacentHTML("afterbegin", `<p class="small muted">This browser can't show 3D, so here's a flat view: risk across, quant up.</p>${Galaxy.flat(stocks, style)}`);
-      document.querySelector(".gx-hint").remove(); document.getElementById("gx-reset").remove();
+    const pick = (p, at, kind) => { if (p && kind === "mouse") return open(p); pinned = p; showTip(p, at); };
+    const hover = (p, at) => { if (!pinned) showTip(p, at); };
+
+    const legend = () => by === "quant"
+      ? `<span>1.5 weaker</span><span class="hm-scale" aria-hidden="true"></span><span>3 average</span><span class="hm-scale up" aria-hidden="true"></span><span>4.5 stronger</span>`
+      : `<span>−3% or worse</span><span class="hm-scale" aria-hidden="true"></span><span>no change</span><span class="hm-scale up" aria-hidden="true"></span><span>+3% or better</span>`;
+    const drawSub = () => {
+      sub.innerHTML = view === "heat" ? `<div class="hm-bar"><div class="seg" role="group" aria-label="Color tiles by">
+          <button type="button" data-by="today" aria-pressed="${by === "today"}" class="${by === "today" ? "on" : ""}">Today's move</button>
+          <button type="button" data-by="quant" aria-pressed="${by === "quant"}" class="${by === "quant" ? "on" : ""}">Rating</button></div>
+          <div class="hm-legend small muted">${legend()}</div></div>`
+        : view === "3d" ? `<div class="hm-bar"><p class="small muted" style="margin:0">Revenue growth is the depth: faster growers sit closer to you.</p>
+          <button type="button" class="btn small" id="gx-reset">Reset view</button></div>` : "";
+      sub.hidden = !sub.innerHTML;
+      document.getElementById("gx-reset")?.addEventListener("click", () => { gx && gx.resetView && gx.resetView(); pinned = null; showTip(null); });
+      sub.querySelectorAll("[data-by]").forEach((b) => b.addEventListener("click", () => {
+        by = b.dataset.by; gx && gx.setColor && gx.setColor(by); drawSub(); remember();
+      }));
+    };
+    const remember = () => history.replaceState(null, "", `#/galaxy?view=${view}${view === "heat" && by === "quant" ? "&by=quant" : ""}`);
+
+    async function show(v, intro) {
+      dropGalaxy(); pinned = null; showTip(null);
+      stage.querySelectorAll(".gx-loading").forEach((x) => x.remove());
+      view = v; stage.dataset.mode = v;
+      app.querySelectorAll("[data-view]").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.view === v); b.classList.toggle("on", b.dataset.view === v); });
+      document.getElementById("gx-hint").textContent = GX_HINT[v];
+      document.getElementById("gx-intro").textContent = GX_INTRO[v](pts.length);
+      drawSub();
+      if (v === "map") gx = Galaxy.flatMap(stage, stocks, { style, watch: wl, hidden, keyTarget: stage, onHover: hover, onPick: pick });
+      else if (v === "heat") gx = Galaxy.heatMap(stage, stocks, { by, style, hidden, onHover: hover, onPick: pick });
+      else {
+        stage.insertAdjacentHTML("beforeend", '<div class="gx-loading">Loading the 3D view…</div>');
+        let h = null;
+        try {
+          h = await Galaxy.mount(stage, stocks, {
+            style, watch: wl, keyTarget: stage, intro,
+            onHover: (p, e) => hover(p, p ? rel(e) : null),
+            onPick: (p, e) => pick(p, p ? h.project(p) : null, e.pointerType),
+          });
+        } catch (err) { console.warn(err); }
+        stage.querySelectorAll(".gx-loading").forEach((x) => x.remove());
+        if (view !== "3d" || !document.getElementById("gx-stage")) { h && h.dispose(); return; }   // switched away while it loaded
+        if (!h) return show("map");
+        gx = h; gx.setHidden(hidden);
+      }
     }
-    document.getElementById("gx-reset")?.addEventListener("click", () => { gx && gx.resetView(); pinned = null; showTip(null); });
-    document.querySelector(".gx-groups").addEventListener("click", (e) => {
+    app.querySelector(".gx-views").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-view]"); if (!b || b.dataset.view === view) return;
+      const from = view; show(b.dataset.view, from === "map"); remember();
+    });
+    app.querySelector(".gx-groups").addEventListener("click", (e) => {
       const b = e.target.closest(".gx-grp"); if (!b) return;
       const g = +b.dataset.g, on = b.getAttribute("aria-pressed") !== "true";
       b.setAttribute("aria-pressed", on); on ? hidden.delete(g) : hidden.add(g);
-      gx && gx.setHidden(hidden);
-      stage.querySelectorAll(".gx-flat circle").forEach((c, i) => { c.style.display = hidden.has(pts[i].group) ? "none" : ""; });
+      gx && gx.setHidden(hidden); pinned = null; showTip(null);
     });
+    await show(view, false);
   }
 
   // ---------- screener ----------
@@ -709,20 +776,21 @@
         <p class="muted small" style="margin-top:8px">From each fund's latest 13F (quarter ending ${F.date(d.famous_funds[0].period)}). Filed up to 45 days after the quarter, so it's what they held, not what they're doing today.</p>`
       : '<p class="muted">None of the 13 tracked funds reported a position in their latest 13F.</p>';
 
-    const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
-    const estimatesHtml = F.ok(f.eps_estimate) ? `
+    const kv = (pairs) => `<dl class="kv">${pairs.map(([k, v, cls]) => `<div${cls ? ` class="${cls}"` : ""}><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+    const beg = (t) => `<p class="beg small">${t}</p>`;   // shown only in Beginner mode (Settings)
+    const estimatesHtml = F.ok(f.eps_estimate) ? `<div class="adv">
       <h3 style="margin-top:16px">Are estimates rising?</h3>
       ${kv([[F.term("eps", `EPS estimate, ${F.esc(f.eps_period)}`), f.eps_estimate < 0 ? `-${F.money(-f.eps_estimate)} <span class="muted small">(a loss)</span>` : F.money(f.eps_estimate)], ["Change, last 30 days", F.delta(f.eps_rev_30d, 1)],
         ["Change, last 90 days", F.delta(f.eps_rev_90d, 1)],
         ["Analysts, last 30 days", F.ok(f.eps_up_30d) ? `<span class="up">${f.eps_up_30d} raised</span> · <span class="down">${f.eps_down_30d} cut</span>` : "—"]])}
       <p class="muted small">${f.eps_rev_90d > 0.02 ? "Analysts have been raising their profit forecasts." : f.eps_rev_90d < -0.02 ? "Analysts have been cutting their profit forecasts." : "Profit forecasts have barely moved."}
-        Big funds watch this closely: stocks tend to follow the direction of estimate changes.</p>` : "";
-    const shortHtml = F.ok(f.short_pct_float) ? `
+        Big funds watch this closely: stocks tend to follow the direction of estimate changes.</p></div>` : "";
+    const shortHtml = F.ok(f.short_pct_float) ? `<div class="adv">
       <h3 style="margin-top:16px">Short interest ${F.tip("short")}</h3>
       ${kv([["Share of float sold short", F.pct(f.short_pct_float, 1, false)], [F.term("cover", "Days to cover"), F.num(f.short_ratio, 1)],
         ["Change vs prior month", F.pct(f.short_change, 0)], ["As of", F.date(f.short_date)]])}
       <p class="muted small">${f.short_pct_float >= 0.15 ? "Heavily shorted: many investors are betting it falls. That adds risk, and good news can force a sharp \"short squeeze\" rally." : f.short_pct_float >= 0.05 ? "Moderately shorted." : "Few investors are betting against it."}
-        Exchange data, published twice a month.</p>` : "";
+        Exchange data, published twice a month.</p></div>` : "";
 
 
     const v = window.Verdict.fromStock(d);
@@ -773,6 +841,7 @@
         <div class="card">
           <h2>Quant rating ${F.tip("quant")}</h2>
           ${quantBlock(g)}
+          ${beg("A score from 1 to 5 built from six grades. 3.5 or more means it rates better than most stocks it's compared with.")}
           <div style="display:flex;justify-content:center;margin:8px 0">${Charts.radar(g.factors, 250)}</div>
           ${factorBars}
           <p class="muted small" style="margin-top:8px">${g.peer_group
@@ -785,9 +854,10 @@
       <div class="grid cols-3" style="margin-top:16px">
         <div class="card">
           <h2>Timing signal ${F.tip("signal")}</h2>
+          ${beg("This is about timing, not quality: it says whether the price trend looks healthy right now. A great company can still be in a downtrend.")}
           ${sig ? `<div class="signal-box"><div class="action">${F.signal(sig.action)}</div><div class="muted small" style="margin-top:4px">${F.esc(sig.reason)}</div></div>
-            ${kv([[F.term("trend", "Trend"), F.trend(sig.trend)], [F.term("rsi", "RSI (14-day)"), `${F.num(sig.rsi, 0)} <span class="muted small">${sig.rsi >= 70 ? "overbought" : sig.rsi <= 30 ? "oversold" : "neutral"}</span>`],
-              [F.term("sma", "50-day avg"), F.money(sig.sma50)], [F.term("sma", "200-day avg"), F.money(sig.sma200)], ["From 52-wk high", F.pct(-sig.pct_below_high, 0)],
+            ${kv([[F.term("trend", "Trend"), F.trend(sig.trend)], [F.term("rsi", "RSI (14-day)"), `${F.num(sig.rsi, 0)} <span class="muted small">${sig.rsi >= 70 ? "overbought" : sig.rsi <= 30 ? "oversold" : "neutral"}</span>`, "adv"],
+              [F.term("sma", "50-day avg"), F.money(sig.sma50), "adv"], [F.term("sma", "200-day avg"), F.money(sig.sma200), "adv"], ["From 52-wk high", F.pct(-sig.pct_below_high, 0)],
               [F.term("stop", "Stop-loss idea"), `${F.money(sig.stop_loss)} <span class="muted small">(-${F.pct(sig.stop_pct, 0, false)})</span>`]])}
             ${sig.add_below ? `<p class="small" style="margin-top:10px">Better entry: pullbacks toward the 50-day average (~${F.money(sig.add_below)}).</p>` : ""}
             <p class="muted small" style="margin-top:10px">Stop sized to this stock's volatility (about 2 monthly standard deviations).</p>
@@ -797,12 +867,13 @@
         <div class="card">
           <h2>Risk score ${F.tip("risk")}</h2>
           <p>${F.risk(rk.level, rk.score)} <span class="muted small">out of 10</span></p>
+          ${beg("Higher means bigger price swings and more ways to lose money. Above 6 counts as high risk: these can fall by half in a bad year.")}
           <p class="small">Fits a risk tolerance of:
             ${["low", "medium", "high"].map((t) => `<span class="pill">${rk.fits[t] ? "✓" : "✗"} ${t}</span>`).join(" ")}</p>
           ${riskRows}
           ${rk.flags.length ? `<ul class="small" style="padding-left:18px;margin:10px 0 0">${rk.flags.map((x) => `<li>${F.esc(x)}</li>`).join("")}</ul>` : ""}
         </div>
-        <div class="card">
+        <div class="card adv">
           <h2>Would timing have helped? ${F.tip("backtest")}</h2>
           <p class="card-sub">Backtest over ~${d.backtest_years ?? "?"} years: hold the stock only when each rule says so (cash earns 0%).</p>
           ${d.backtest ? `<div class="table-wrap"><table class="bt"><thead><tr><th>Strategy</th><th class="r">Per year</th><th class="r">Worst drop</th><th class="r">Trades</th></tr></thead>
@@ -820,18 +891,18 @@
             <dt>Source</dt><dd>${F.esc(sh.source)} (${F.esc(sh.source_date)})</dd>
           </dl>
           <h3 style="margin-top:16px">Key numbers</h3>
-          ${kv([[F.term("cap", "Market cap"), F.compact(f.market_cap)], [F.term("pe", "P/E (trailing)"), F.ratio(f.trailing_pe)], [F.term("pe", "P/E (forward)"), F.ratio(f.forward_pe)], [F.term("peg", "PEG"), F.num(f.peg, 2)],
-            [F.term("ps", "Price / sales"), F.ratio(f.price_to_sales)], [F.term("ev", "EV / EBITDA"), F.ratio(f.ev_to_ebitda)], ["Revenue growth", F.delta(f.revenue_growth, 0)], ["Earnings growth", F.delta(f.earnings_growth, 0)],
+          ${kv([[F.term("cap", "Market cap"), F.compact(f.market_cap)], [F.term("pe", "P/E (trailing)"), F.ratio(f.trailing_pe), "adv"], [F.term("pe", "P/E (forward)"), F.ratio(f.forward_pe)], [F.term("peg", "PEG"), F.num(f.peg, 2), "adv"],
+            [F.term("ps", "Price / sales"), F.ratio(f.price_to_sales)], [F.term("ev", "EV / EBITDA"), F.ratio(f.ev_to_ebitda), "adv"], ["Revenue growth", F.delta(f.revenue_growth, 0)], ["Earnings growth", F.delta(f.earnings_growth, 0)],
             [F.term("margin", "Gross margin"), F.pct(f.gross_margin, 0, false)], [F.term("margin", "Operating margin"), F.pct(f.operating_margin, 0)], [F.term("margin", "Profit margin"), F.pct(f.profit_margin, 0)], [F.term("roe", "Return on equity"), F.pct(f.roe, 0)],
-            [F.term("fcf", "Free cash flow"), F.compact(f.fcf)], [F.term("debt", "Debt / equity"), F.num(f.debt_to_equity, 2)], [F.term("current", "Current ratio"), F.num(f.current_ratio, 2)], ["Dividend yield", F.pct(f.dividend_yield, 2, false)],
-            ["52-wk range", `${F.money(f.fifty_two_week_low)} – ${F.money(f.fifty_two_week_high)}`], [F.term("beta", "Beta"), F.num(rk.values.beta, 2)]])}
+            [F.term("fcf", "Free cash flow"), F.compact(f.fcf), "adv"], [F.term("debt", "Debt / equity"), F.num(f.debt_to_equity, 2)], [F.term("current", "Current ratio"), F.num(f.current_ratio, 2), "adv"], ["Dividend yield", F.pct(f.dividend_yield, 2, false)],
+            ["52-wk range", `${F.money(f.fifty_two_week_low)} – ${F.money(f.fifty_two_week_high)}`], [F.term("beta", "Beta"), F.num(rk.values.beta, 2), "adv"]])}
         </div>
         <div class="card"><h2>Analyst price targets ${F.tip("target")}</h2>${analystBar}${estimatesHtml}${shortHtml}</div>
       </div>
 
       <div class="grid cols-3" style="margin-top:16px">
         <div class="card"><h2>Insider trades ${F.tip("insider")}</h2>${insiderHtml}</div>
-        <div class="card"><h2>Famous funds holding it ${F.tip("f13")}</h2>${fundsHtml}</div>
+        <div class="card adv"><h2>Famous funds holding it ${F.tip("f13")}</h2>${fundsHtml}</div>
         <div class="card">
           <h2>Before you buy: checklist</h2>
           <p class="card-sub">From the beginner's investing guide. Ticks are saved in this browser.</p>
@@ -932,10 +1003,13 @@
   }
 
   // ---------- settings ----------
-  function settingsPage() {
+  function settingsPage(params) {
     setNav("settings");
     const radios = (name, opts, cur) => opts.map(([v, label, note]) => `<label class="opt"><input type="radio" name="${name}" value="${v}" ${cur === v ? "checked" : ""}>
       <span><b>${label}</b>${note ? `<span class="muted small">${note}</span>` : ""}</span></label>`).join("");
+    const box = (name, value, label, note, on) => `<label class="opt"><input type="checkbox" name="${name}" value="${value}" ${on ? "checked" : ""}>
+      <span><b>${label}</b>${note ? `<span class="muted small">${note}</span>` : ""}</span></label>`;
+    const sectors = Prefs.sectors();
     const theme = localStorage.getItem("stockscope.theme") || "";
     const chart = localStorage.getItem("stockscope.chart.type") || "candles";
     const mine = Prefs.describe(Object.fromEntries(Prefs.ownKeys().map((k) => [k, localStorage.getItem(k)])));
@@ -956,6 +1030,10 @@
           <fieldset><legend>Style</legend>
             ${radios("look", Object.entries(Prefs.LOOKS).map(([k, x]) => [k, x.name, x.note]), Prefs.look())}
           </fieldset>
+          <fieldset ${Prefs.look() === "classic" ? "hidden" : ""} id="accent-set"><legend>Glow color</legend>
+            <div class="accent-pick">${Object.entries(Prefs.ACCENTS).map(([k, l]) => `<label class="accent-opt" data-a="${k}"><input type="radio" name="accent" value="${k}" ${Prefs.accent() === k ? "checked" : ""}>
+              <i aria-hidden="true"></i><span>${l}</span></label>`).join("")}</div>
+          </fieldset>
           <fieldset ${Prefs.look() !== "classic" ? "hidden" : ""} id="theme-set"><legend>Theme</legend>
             ${radios("theme", [["", "Match my device"], ["light", "Light"], ["dark", "Dark"]], theme)}
           </fieldset>
@@ -965,6 +1043,54 @@
           </fieldset>
           <fieldset><legend>Price chart style</legend>
             ${radios("chart", [["candles", "Candles", "Open, high, low and close for each day or week."], ["line", "Line", "Just the closing price. Simpler to read."]], chart)}
+          </fieldset>
+          <fieldset><legend>Text size</legend>
+            ${radios("text", Object.entries(Prefs.TEXT_SIZES).map(([k, l]) => [k, l]), Prefs.textSize())}
+          </fieldset>
+          <fieldset><legend>Motion</legend>
+            ${box("calm", "1", "Calm mode", "No glow and nothing moves on its own: the 3D view doesn't spin and the background stays plain.", Prefs.calm())}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-level">
+          <h2 id="set-level">How much detail</h2>
+          <p class="card-sub">Changes what stock pages show; Pro also tightens tables and cards everywhere. Nothing is lost: switch back any time.</p>
+          <fieldset><legend class="sr-only">Detail level</legend>
+            ${radios("level", Object.entries(Prefs.LEVELS).map(([k, x]) => [k, x.name, x.note]), Prefs.level())}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-home" id="home-settings">
+          <h2 id="set-home">Home and start page</h2>
+          <p class="card-sub">Choose what Home shows and in what order. The Today panel sits beside the others on wide screens and below them on phones.</p>
+          <ul class="home-order" id="home-order" aria-label="Home sections"></ul>
+          <p class="small" id="home-order-status" role="status"></p>
+          <fieldset><legend>Open the site on</legend>
+            <div class="start-pick">${radios("start", Object.entries(Prefs.START_PAGES).map(([k, l]) => [k, l]), Prefs.startPage())}</div>
+            <p class="small muted">Used when you open the site's main address. Links to a page still open that page.</p>
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-sectors">
+          <h2 id="set-sectors">Sectors you care about</h2>
+          <p class="card-sub">Home's picks and the Galaxy start with only these, and Alerts gets a "My sectors" filter. Tick none (or all) to see everything.</p>
+          <fieldset><legend class="sr-only">Sectors</legend>
+            ${Galaxy.GROUPS.map(([name, cats], i) => box("sector", i, name, cats.length > 1 ? cats.join(", ") : "", sectors.includes(i))).join("")}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-alerts">
+          <h2 id="set-alerts">Alerts I want</h2>
+          <p class="card-sub">Unticked types are left out of "For you", the count next to Alerts, and the alert feed's starting filter.</p>
+          <fieldset><legend class="sr-only">Alert types</legend>
+            ${Object.entries(Prefs.ALERT_CHOICES).map(([k, l]) => box("alert", k, l, "", Prefs.alertOn(k))).join("")}
+          </fieldset>
+        </section>
+
+        <section class="card" aria-labelledby="set-privacy">
+          <h2 id="set-privacy">Privacy</h2>
+          <fieldset><legend class="sr-only">Privacy</legend>
+            ${box("privacy", "1", "Hide dollar amounts", "Blurs values, cash and share counts in the paper portfolio, for screenshots or using it in public. Percentages still show. Point at or tap a blurred amount to peek.", Prefs.privacy())}
           </fieldset>
         </section>
 
@@ -1006,7 +1132,45 @@
     const on = (name, fn) => app.querySelectorAll(`input[name="${name}"]`).forEach((i) => i.addEventListener("change", () => fn(i.value)));
     on("risk", (v) => Prefs.setRiskLevel(v));
     on("theme", (v) => setTheme(v));
-    on("look", (v) => { Prefs.setLook(v); if (v === "classic") setTheme(localStorage.getItem("stockscope.theme") || ""); document.getElementById("theme-set").hidden = v !== "classic"; });
+    on("look", (v) => { Prefs.setLook(v); if (v === "classic") setTheme(localStorage.getItem("stockscope.theme") || ""); document.getElementById("theme-set").hidden = v !== "classic"; document.getElementById("accent-set").hidden = v === "classic"; });
+    on("accent", (v) => Prefs.setAccent(v));
+    on("text", (v) => Prefs.setTextSize(v));
+    on("level", (v) => Prefs.setLevel(v));
+    on("start", (v) => Prefs.setStartPage(v));
+    const checked = (name) => [...app.querySelectorAll(`input[name="${name}"]`)].filter((i) => i.checked).map((i) => i.value);
+    app.querySelectorAll('input[name="calm"]').forEach((i) => i.addEventListener("change", () => Prefs.setCalm(i.checked)));
+    app.querySelectorAll('input[name="privacy"]').forEach((i) => i.addEventListener("change", () => Prefs.setPrivacy(i.checked)));
+    app.querySelectorAll('input[name="sector"]').forEach((i) => i.addEventListener("change", () => Prefs.setSectors(checked("sector").map(Number))));
+    app.querySelectorAll('input[name="alert"]').forEach((i) => i.addEventListener("change", () => { Prefs.setAlertOn(i.value, i.checked); window.Alerts.badge(); }));
+
+    // Home sections: a show/hide box and move up / down buttons for each
+    const drawHome = (focusSel) => {
+      const { order, off } = Prefs.homeLayout();
+      document.getElementById("home-order").innerHTML = order.map((k, i) => `<li>
+        <label class="opt"><input type="checkbox" data-home="${k}" ${off.has(k) ? "" : "checked"}><span><b>${F.esc(Prefs.HOME_SECTIONS[k])}</b></span></label>
+        <span class="home-move">
+          <button type="button" class="btn small" data-up="${k}" ${i === 0 ? "disabled" : ""} aria-label="Move ${F.esc(Prefs.HOME_SECTIONS[k])} up">↑</button>
+          <button type="button" class="btn small" data-down="${k}" ${i === order.length - 1 ? "disabled" : ""} aria-label="Move ${F.esc(Prefs.HOME_SECTIONS[k])} down">↓</button>
+        </span></li>`).join("");
+      if (focusSel) { const el = document.querySelector(focusSel); (el && !el.disabled ? el : document.querySelector(focusSel.replace(/data-(up|down)/, (m, d) => d === "up" ? "data-down" : "data-up")))?.focus(); }
+    };
+    drawHome();
+    document.getElementById("home-order").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-up], [data-down]"); if (!b) return;
+      const { order, off } = Prefs.homeLayout(), k = b.dataset.up || b.dataset.down, i = order.indexOf(k), j = b.dataset.up ? i - 1 : i + 1;
+      if (j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]];
+      Prefs.setHomeLayout(order, off);
+      drawHome(`[data-${b.dataset.up ? "up" : "down"}="${k}"]`);
+      document.getElementById("home-order-status").textContent = `${Prefs.HOME_SECTIONS[k]} moved to position ${j + 1} of ${order.length}.`;
+    });
+    document.getElementById("home-order").addEventListener("change", (e) => {
+      const c = e.target.closest("[data-home]"); if (!c) return;
+      const { order, off } = Prefs.homeLayout();
+      c.checked ? off.delete(c.dataset.home) : off.add(c.dataset.home);
+      Prefs.setHomeLayout(order, off);
+    });
+    if (params && params.get("s") === "home") document.getElementById("home-settings").scrollIntoView();
     on("colors", (v) => Prefs.setColorMode(v));
     on("chart", (v) => localStorage.setItem("stockscope.chart.type", v));
 
@@ -1129,8 +1293,8 @@
       else if (parts[0] === "method") method();
       else if (parts[0] === "about") about(params);
       else if (parts[0] === "market") await market();
-      else if (parts[0] === "galaxy") await galaxyPage();
-      else if (parts[0] === "settings") await settingsPage();
+      else if (parts[0] === "galaxy") await galaxyPage(params);
+      else if (parts[0] === "settings") await settingsPage(params);
       else await home();
       window.scrollTo(0, 0);
       keyboardScroll();
@@ -1142,6 +1306,8 @@
     }
   }
   window.addEventListener("hashchange", route);
+  // a chosen start page applies when the site is opened at its main address (no #/... in it)
+  if (!location.hash && Prefs.startPage()) history.replaceState(null, "", "#/" + Prefs.startPage());
   let resizeTimer;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);

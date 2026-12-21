@@ -2,6 +2,9 @@
    putting the same money in the S&P 500 (SPY). Everything is saved in this browser only
    (localStorage); use "Copy backup" to move it to another browser. */
 (function () {
+  // amounts that "Hide dollar amounts" (Settings) blurs; tabindex lets keyboard users peek, like pointing at it
+  const H = (html) => `<span class="money" tabindex="-1">${html}</span>`;
+  const M = (...a) => H(F.money(...a));
   const KEY = "stockscope.paper.v1";
   const BENCH = ["SPY", "QQQ", "DIA", "IWM"];
   const EPS = 1e-6;
@@ -272,24 +275,25 @@
         <a class="btn small" href="#/portfolio?import=add">Import</a>
         <button class="btn small" id="pf-rename">Rename</button>
         <button class="btn small danger" id="pf-delete">Delete</button>
+        <button class="btn small" id="pf-privacy" aria-pressed="${!!(window.Prefs && Prefs.privacy())}">Hide amounts</button>
       </div>
       ${flash ? `<p class="notice">${flash}</p>` : ""}
       ${p.source ? `<p class="linked small"><span class="status s-good"><span class="icon" aria-hidden="true">↻</span></span>
         Linked to a Google Sheet${p.source.tab ? ` (tab "${F.esc(p.source.tab)}")` : ""}. Refreshes when you open this page${p.source.synced ? `; last read ${F.esc(new Date(p.source.synced).toLocaleString())}` : ""}${p.source.skipped ? `, ${p.source.skipped} row${p.source.skipped === 1 ? "" : "s"} skipped` : ""}.
         <button class="btn small" id="pf-sync">Refresh now</button> <a href="${F.esc(p.source.url)}" target="_blank" rel="noopener noreferrer">Open sheet</a>
         <button class="btn small" id="pf-unlink" title="Keep the trades but stop refreshing from the sheet">Unlink</button></p>` : ""}
-      <p class="muted small">Started with ${F.money(p.start_cash, 0)}${startDate ? ` · first trade ${F.esc(startDate)}` : ""} · prices are closing prices as of ${F.esc(asOf)}, adjusted for dividends.
+      <p class="muted small">Started with ${M(p.start_cash, 0)}${startDate ? ` · first trade ${F.esc(startDate)}` : ""} · prices are closing prices as of ${F.esc(asOf)}, adjusted for dividends.
         Saved in this browser only.</p>
 
       <div class="grid cols-4">
-        <div class="card tile"><span class="label">Portfolio value</span><span class="value">${F.money(total)}</span>
-          <span class="delta">${F.delta(ret, 2)} · ${total - p.start_cash >= 0 ? "+" : "-"}${F.money(Math.abs(total - p.start_cash))}</span></div>
-        <div class="card tile"><span class="label">Same trades in the S&amp;P 500 (SPY)</span><span class="value">${F.money(benchTotal)}</span>
+        <div class="card tile"><span class="label">Portfolio value</span><span class="value">${M(total)}</span>
+          <span class="delta">${F.delta(ret, 2)} · ${total - p.start_cash >= 0 ? "+" : "-"}${M(Math.abs(total - p.start_cash))}</span></div>
+        <div class="card tile"><span class="label">Same trades in the S&amp;P 500 (SPY)</span><span class="value">${M(benchTotal)}</span>
           <span class="delta">${F.delta(benchRet, 2)}</span></div>
         <div class="card tile"><span class="label">${ret >= benchRet ? "Beating" : "Trailing"} the S&amp;P 500 by</span>
           <span class="value">${F.delta(ret - benchRet, 2).replace("%", " pts")}</span><span class="delta muted">percentage points</span></div>
-        <div class="card tile"><span class="label">Cash</span><span class="value">${F.money(st.cash)}</span>
-          <span class="delta muted">${rows.length} position${rows.length === 1 ? "" : "s"}${F.ok(avgRisk) ? ` · avg risk ${avgRisk.toFixed(1)}/10` : ""} · realized ${F.money(st.realized)}</span></div>
+        <div class="card tile"><span class="label">Cash</span><span class="value">${M(st.cash)}</span>
+          <span class="delta muted">${rows.length} position${rows.length === 1 ? "" : "s"}${F.ok(avgRisk) ? ` · avg risk ${avgRisk.toFixed(1)}/10` : ""} · realized ${M(st.realized)}</span></div>
       </div>
 
       <div class="grid cols-3" style="margin-top:16px">
@@ -325,11 +329,11 @@
             <th class="r">Stop</th><th class="r">Target</th><th>Status</th><th>Signal today</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>${rows.map((r) => `<tr>
             <td>${tickerCell(r.t, meta)}</td>
-            <td class="r num">${F.num(r.h.shares, r.h.shares < 10 ? 4 : 2)}</td><td class="r num">${F.money(r.h.cost / r.h.shares)}</td>
-            <td class="r num">${F.money(r.price)}</td><td class="r num">${F.money(r.value)}</td>
-            <td class="r">${F.delta(r.gainPct)} <div class="small num muted">${r.gain >= 0 ? "+" : "-"}${F.money(Math.abs(r.gain))}</div></td>
+            <td class="r num">${H(F.num(r.h.shares, r.h.shares < 10 ? 4 : 2))}</td><td class="r num">${M(r.h.cost / r.h.shares)}</td>
+            <td class="r num">${M(r.price)}</td><td class="r num">${M(r.value)}</td>
+            <td class="r">${F.delta(r.gainPct)} <div class="small num muted">${r.gain >= 0 ? "+" : "-"}${M(Math.abs(r.gain))}</div></td>
             <td class="r num">${F.pct(r.weight, 1, false)}</td>
-            <td class="r num">${r.h.stop ? F.money(r.h.stop) : "—"}</td><td class="r num">${r.h.target ? F.money(r.h.target) : "—"}</td>
+            <td class="r num">${r.h.stop ? M(r.h.stop) : "—"}</td><td class="r num">${r.h.target ? M(r.h.target) : "—"}</td>
             <td><span class="status s-${r.status[0]}"><span class="icon" aria-hidden="true">${r.status[1]}</span>${r.status[2]}</span></td>
             <td>${F.signal(meta[r.t]?.signal, true)}</td>
             <td><button class="btn small" data-sell="${r.t}">Sell</button></td></tr>`).join("")}</tbody></table></div>`
@@ -351,7 +355,7 @@
             <tbody>${txns.map((t) => `<tr title="${F.esc(t.note || "")}"><td class="num">${F.date(t.date)}</td>
               <td><span class="${t.side === "buy" ? "up" : "down"}">${t.side === "buy" ? "▲ Buy" : "▼ Sell"}</span></td>
               <td><b>${F.esc(t.ticker)}</b>${t.note ? `<span class="muted small note-cell">${F.esc(t.note)}</span>` : ""}</td>
-              <td class="r num">${F.num(t.shares, 4)}</td><td class="r num">${F.money(t.price)}</td><td class="r num">${F.money(t.shares * t.price)}</td>
+              <td class="r num">${H(F.num(t.shares, 4))}</td><td class="r num">${M(t.price)}</td><td class="r num">${M(t.shares * t.price)}</td>
               <td><button class="btn small" data-undo="${t.id}" title="Remove this trade">Undo</button></td></tr>`).join("")}</tbody></table></div>`
             : '<p class="muted">No trades yet.</p>'}
           <details class="backup" style="margin-top:14px"><summary>Back up or restore</summary>
@@ -387,6 +391,10 @@
         const v = document.getElementById("pf-newname").value.trim();
         if (v) commit(() => { active(state).name = v; }, "Renamed.");
       });
+    });
+    document.getElementById("pf-privacy")?.addEventListener("click", (e) => {
+      const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
+      Prefs.setPrivacy(on); e.currentTarget.setAttribute("aria-pressed", on);
     });
     const del = document.getElementById("pf-delete");
     del.addEventListener("click", () => {
