@@ -39,6 +39,7 @@
     const on = watchlist.toggle(b.dataset.star);
     document.querySelectorAll(`[data-star="${b.dataset.star}"]`).forEach((x) => {
       x.classList.toggle("on", on); x.textContent = on ? "★" : "☆"; x.setAttribute("aria-pressed", on);
+      x.title = `${on ? "Remove from" : "Add to"} my watchlist`;
     });
   });
 
@@ -85,7 +86,12 @@
     moreMenu.hidden = false; moreBtn.setAttribute("aria-expanded", "true");
     moreMenu.querySelector("a").focus();
   });
-  document.addEventListener("click", (e) => { if (!e.target.closest(".tabbar")) closeMore(false); });
+  // a tap outside an open menu only closes it: it must not also press whatever is underneath
+  document.addEventListener("click", (e) => {
+    if (moreMenu.hidden || e.target.closest(".tabbar")) return;
+    e.preventDefault(); e.stopPropagation(); closeMore(false);
+  }, true);
+  window.addEventListener("scroll", () => closeMore(false), { passive: true });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeMore(true); });
   moreMenu.addEventListener("click", (e) => { if (e.target.closest("a")) closeMore(false); });
 
@@ -101,12 +107,26 @@
     if (!navMore.hidden) return closeNavMore(false);
     navMore.hidden = false; navMoreBtn.setAttribute("aria-expanded", "true");
   });
-  document.addEventListener("click", (e) => { if (!e.target.closest(".nav-more")) closeNavMore(false); });
+  document.addEventListener("click", (e) => {
+    if (navMore.hidden || e.target.closest(".nav-more")) return;
+    e.preventDefault(); e.stopPropagation(); closeNavMore(false);
+  }, true);
+  // Tab past the menu closes it (a mouse click outside is handled above, so it isn't passed on to the page)
+  let pointerAt = 0;
+  document.addEventListener("pointerdown", () => { pointerAt = Date.now(); }, true);
+  navMore.parentElement.addEventListener("focusout", (e) => {
+    if (Date.now() - pointerAt < 250 || !e.relatedTarget || navMore.parentElement.contains(e.relatedTarget)) return;
+    closeNavMore(false);
+  });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeNavMore(!navMore.hidden && navMore.contains(document.activeElement)); });
   navMore.addEventListener("click", (e) => { if (e.target.closest("a")) closeNavMore(false); });
 
   // a page change (back button, a link elsewhere) closes both menus
-  window.addEventListener("hashchange", () => { closeMore(false); closeNavMore(false); });
+  window.addEventListener("hashchange", () => {
+    closeMore(false); closeNavMore(false);
+    const si = document.getElementById("search-input");   // a search you left behind doesn't follow you to the next page
+    if (si && document.activeElement !== si) { si.value = ""; si.setAttribute("aria-expanded", "false"); document.getElementById("search-list").hidden = true; }
+  });
 
   // "Skip to content" moves focus to the page itself, without changing the address
   document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); app.focus(); app.scrollIntoView(); });
@@ -206,7 +226,7 @@
           <p class="card-sub">Open-market purchases by executives or directors in the last 6 months, one of the more meaningful signals.</p>
           ${insiders.length ? `<ul class="mini-list">${insiders.slice(0, 8).map((r) => li(r, `<span class="small">${r.insider_buys} buy${r.insider_buys > 1 ? "s" : ""}</span>`)).join("")}</ul>` : '<p class="muted">No open-market insider buying.</p>'}</div>
         <div class="card"><h2>Superinvestor favorites <a class="small" href="#/investors">All funds →</a></h2>
-          <p class="card-sub">Stocks on the list held by the most of the 13 tracked funds (latest 13F filings).</p>
+          <p class="card-sub">Stocks on the list owned by the most of the 13 tracked funds, in any amount (latest 13F filings).</p>
           <ul class="mini-list">${owned.map((r) => li(r, `<span class="small">${r.funds.length} fund${r.funds.length > 1 ? "s" : ""}</span>`)).join("")}</ul></div>
       </div>`;
 
@@ -336,7 +356,7 @@
           <h3 style="margin-top:18px">New to investing?</h3>
           <ul class="plain-links">
             <li><a href="#/learn">Learn the basics in 10 minutes</a></li>
-            <li><a href="#/portfolio">Practise with pretend money</a></li>
+            <li><a href="#/portfolio">Practice with pretend money</a></li>
             <li><a href="#/method">How the grades work</a></li>
           </ul>
         </aside>`,
@@ -528,15 +548,15 @@
     { key: null, label: '<span class="sr-only">Compare</span>', cell: (r) => `<input type="checkbox" class="cmp-pick" data-cmp="${F.esc(r.ticker)}" ${cmpSel.has(r.ticker) ? "checked" : ""} aria-label="Select ${F.esc(r.ticker)} to compare" title="Select to compare">` },
     { key: null, label: '<span class="sr-only">Watchlist</span>', cell: (r) => starBtn(r.ticker) },
     { key: "ticker", label: "Stock", cell: (r) => `${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>` },
-    { key: "category", label: "Category", cell: (r) => `<span class="small muted">${F.esc(r.category)}</span>` },
+    { key: "quant", label: "Quant", tip: "quant", cls: "r", cell: (r) => quantCell(r.quant) },
+    { key: "risk_score", label: "Risk", tip: "risk", cell: (r) => F.risk(r.risk_level, r.risk_score) },
+    { key: "signal", label: "Signal", tip: "signal", cell: (r) => F.signal(r.signal, true) },
     { key: "price", label: "Price", cls: "r", cell: (r) => `<span class="num">${F.money(r.price)}</span>` },
     { key: "change_1d", label: "1D", cls: "r", cell: (r) => F.delta(r.change_1d) },
     { key: "change_1m", label: "1M", cls: "r", cell: (r) => F.delta(r.change_1m) },
     { key: "change_ytd", label: "YTD", cls: "r", cell: (r) => F.delta(r.change_ytd) },
-    { key: "quant", label: "Quant", tip: "quant", cls: "r", cell: (r) => quantCell(r.quant) },
+    { key: "category", label: "Category", cell: (r) => `<span class="small muted">${F.esc(r.category)}</span>` },
     ...Object.entries(FACTOR_NAMES).map(([k, l]) => ({ key: "g_" + k, label: l[0], title: l, cell: (r) => F.grade(r.grades[k]) })),
-    { key: "risk_score", label: "Risk", tip: "risk", cell: (r) => F.risk(r.risk_level, r.risk_score) },
-    { key: "signal", label: "Signal", tip: "signal", cell: (r) => F.signal(r.signal, true) },
     { key: "forward_pe", label: "Fwd P/E", cls: "r", cell: (r) => `<span class="num">${F.ratio(r.forward_pe)}</span>` },
     { key: "revenue_growth", label: "Rev. growth", cls: "r", cell: (r) => F.delta(r.revenue_growth, 0) },
     { key: "projected_growth", label: "Proj. growth", cls: "r", cell: (r) => (F.ok(r.projected_growth) ? `<span class="num">${F.pct(r.projected_growth, 0)}</span>` : '<span class="muted">—</span>') },
@@ -557,11 +577,16 @@
       signal: params.get("signal") || "", trend: params.get("trend") || "", minQuant: params.get("quant") || "", watch: params.get("watch") === "1",
       sort: params.get("sort") || "quant", dir: params.get("dir") === "1" ? 1 : -1,
     };
-    // an old link to a category that is a whole sector on its own picks that sector
+    // an old link to a category that is a whole sector on its own picks that sector; a sector's name picks the sector;
+    // anything the menu can't show is dropped, so a filter is never applied without being visible
+    let badCat = "";
     if (state.cat && !state.cat.startsWith("g:")) {
+      const grp = Galaxy.GROUPS.find(([g]) => g.toLowerCase() === state.cat.toLowerCase());
       const [g, cats] = Galaxy.GROUPS[Galaxy.groupOf(state.cat)];
-      if (cats.length === 1 && cats[0] === state.cat) state.cat = "g:" + g;
-    }
+      if (grp) state.cat = "g:" + grp[0];
+      else if (cats.length === 1 && cats[0] === state.cat) state.cat = "g:" + g;
+      else if (!s.categories.includes(state.cat)) { badCat = state.cat; state.cat = ""; }
+    } else if (state.cat && !Galaxy.GROUPS.some(([g]) => "g:" + g === state.cat)) { badCat = state.cat.slice(2); state.cat = ""; }
     const toQuery = () => {
       const q = new URLSearchParams();
       const put = (k, v) => { if (v) q.set(k, v); };
@@ -581,6 +606,7 @@
     app.innerHTML = `
       <h1>Stock screener</h1>
       <p class="muted">Filter and sort the full research list. Click a column to sort; ★ adds a stock to your watchlist (saved in this browser).</p>
+      ${badCat ? `<p class="notice">This link asked for a sector called "${F.esc(badCat)}", which isn't on the list any more, so every sector is shown.</p>` : ""}
       <div class="card">
         <div class="saved-row" id="saved-row">${savedChips()}</div>
         ${fromLevel ? `<p class="small level-note" id="level-note">Showing ${Prefs.RISK[level].filter === "Low" ? "low-risk" : "low- and medium-risk"} stocks because your risk level is <b>${Prefs.RISK[level].name}</b>.
@@ -596,15 +622,15 @@
             return `<optgroup label="${F.esc(g)}"><option value="g:${F.esc(g)}">All of ${F.esc(g)}</option>${cats.length > 1 ? opts(cats) : ""}</optgroup>`;
           }).join("")}</select>
           <label class="sr-only" for="f-msec">Market sector</label>
-          <select id="f-msec" ${state.msec ? "" : "hidden"} title="Standard market sector (as Yahoo Finance and the S&amp;P 500 classify it)"><option value="">All market sectors</option>${opts([...new Set(s.stocks.map((r) => r.market_sector).filter(Boolean))].sort())}</select>
+          <select id="f-msec" ${state.msec ? "" : "hidden"} title="Standard market sector (as Yahoo Finance and the S&amp;P 500 classify it)"><option value="">Any market sector</option>${[...new Set(s.stocks.map((r) => r.market_sector).filter(Boolean))].sort().map((v) => `<option value="${F.esc(v)}">Market sector: ${F.esc(v)}</option>`).join("")}</select>
           <label class="sr-only" for="f-size">Company size</label>
           <select id="f-size"><option value="">Any size</option>${opts(["Mega", "Large", "Mid", "Small"])}</select>
           <label class="sr-only" for="f-risk">Risk level</label>
           <select id="f-risk"><option value="">Any risk</option><option value="Low">Low risk</option><option value="Low+Medium">Low or medium risk</option><option value="Medium">Medium risk</option><option value="High">High risk</option></select>
           <label class="sr-only" for="f-signal">Timing signal</label>
-          <select id="f-signal"><option value="">Any signal</option>${opts(signals)}</select>
+          <select id="f-signal"><option value="">Any signal</option>${signals.map((v) => `<option value="${F.esc(v)}">${F.esc(F.signalName(v))}</option>`).join("")}</select>
           <label class="sr-only" for="f-trend">Trend</label>
-          <select id="f-trend"><option value="">Any trend</option>${opts(["UP", "MIXED", "DOWN"])}</select>
+          <select id="f-trend"><option value="">Any trend</option>${[["UP", "Trend up"], ["MIXED", "Trend mixed"], ["DOWN", "Trend down"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
           <label class="sr-only" for="f-quant">Minimum quant score</label>
           <select id="f-quant"><option value="">Any quant score</option><option value="4">4.0+</option><option value="3.5">3.5+</option><option value="3">3.0+</option></select>
           <label><input type="checkbox" id="f-watch" ${state.watch ? "checked" : ""}> My watchlist only</label>
@@ -620,7 +646,7 @@
           <button class="btn small" type="button" id="save-cancel">Cancel</button>
           <span class="small muted">Saved in this browser. Manage saved screens in <a href="#/settings">Settings</a>.</span>
         </form>
-        <div class="table-wrap" style="max-height:70vh"><table id="screen">
+        <div class="table-wrap screen-wrap"><table id="screen">
           <thead><tr>${SCREEN_COLS.map((c) => `<th class="${c.cls || ""} ${c.key ? "sortable" : ""}" data-key="${c.key || ""}" ${c.title ? `title="${c.title}"` : ""}>${c.key
             ? `<button type="button" class="sort"${c.title ? ` aria-label="${c.title}"` : ""}>${c.label}</button>` : c.label}${c.tip ? F.tip(c.tip) : ""}</th>`).join("")}</tr></thead>
           <tbody></tbody></table></div>
@@ -759,7 +785,7 @@
       const p = rk.points[k], v = rk.values[k];
       if (!F.ok(p)) return "";
       const color = p <= 3.5 ? "var(--good)" : p <= 6 ? "var(--warning)" : "var(--critical)";
-      return `<div class="factor-row" style="grid-template-columns:140px 1fr 70px"><span>${l}</span>
+      return `<div class="factor-row${k === "beta" || k === "sharpe" ? " adv" : ""}" style="grid-template-columns:140px 1fr 70px"><span>${l}</span>
         <div class="bar-track" title="${p.toFixed(1)} of 10 risk points"><div class="bar-fill" style="width:${p * 10}%;background:${color}"></div></div>
         <span class="num small r" style="text-align:right">${fmt(v)}</span></div>`;
     }).join("");
@@ -827,7 +853,7 @@
 
 
     const v = window.Verdict.fromStock(d);
-    const peersNote = g.peer_group ? `Grades compare it with the ${g.peers - 1} other ${F.esc(g.peer_group)} stocks on the list.` : `Grades compare it with the rest of the list.`;
+    const peersNote = g.peer_group ? `Grades compare it with the ${g.peers - 1} other stocks on the list in the ${F.esc(g.peer_group)} market sector.` : `Grades compare it with the rest of the list.`;
     const style = Prefs.riskLevel();
     const riskWarn = style && rk.level && !Prefs.riskFits(rk.level, style)
       ? `<p class="verdict-warn"><span aria-hidden="true">⚠</span> This is a ${F.esc(rk.level.toLowerCase())}-risk stock, above the <b>${Prefs.RISK[style].name}</b> level you picked.
@@ -845,7 +871,7 @@
       <div class="stock-head">
         <div>
           <div class="muted small"><a href="#/screener?cat=${encodeURIComponent(sh.category)}">${F.esc(sh.category)}</a> · ${F.esc(sh.sector)} · ${F.esc(sh.size)} cap</div>
-          <h1>${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span>
+          <h1 data-title="${F.esc(d.profile.name)} (${F.esc(d.ticker)})">${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span>
             <a class="btn" href="#/portfolio?buy=${encodeURIComponent(d.ticker)}">+ Paper trade</a>
             <a class="btn" href="#/compare?t=${encodeURIComponent(d.ticker)}">Compare</a></h1>
           <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} today
@@ -878,7 +904,7 @@
           <div style="display:flex;justify-content:center;margin:8px 0">${Charts.radar(g.factors, 250)}</div>
           ${factorBars}
           <p class="muted small" style="margin-top:8px">${g.peer_group
-            ? `Graded against the other ${g.peers - 1} <b>${F.esc(g.peer_group)}</b> stocks on the list, the way Seeking Alpha grades within a sector.`
+            ? `Graded against the other ${g.peers - 1} stocks on the list in the <b>${F.esc(g.peer_group)}</b> market sector, the way Seeking Alpha grades within a sector.`
             : `Graded against all ${g.out_of - 1} other stocks on the list: fewer than 8 ${F.esc(d.profile.yahoo_sector || "same-sector")} stocks to grade it against its own sector.`}
             <a href="#/method">How grades work</a></p>
         </div>
@@ -888,7 +914,7 @@
         <div class="card">
           <h2>Timing signal ${F.tip("signal")}</h2>
           ${beg("This is about timing, not quality: it says whether the price trend looks healthy right now. A great company can still be in a downtrend.")}
-          ${sig ? `<div class="signal-box"><div class="action">${F.signal(sig.action)}</div><div class="muted small" style="margin-top:4px">${F.esc(sig.reason)}</div></div>
+          ${sig ? `<div class="signal-box"><div class="action">${F.signal(sig.action)}</div><div class="muted small" style="margin-top:4px">${F.esc(window.Alerts ? Alerts.plain(sig.reason) : sig.reason)}</div></div>
             ${kv([[F.term("trend", "Trend"), F.trend(sig.trend)], [F.term("rsi", "RSI (14-day)"), `${F.num(sig.rsi, 0)} <span class="muted small">${sig.rsi >= 70 ? "overbought" : sig.rsi <= 30 ? "oversold" : "neutral"}</span>`, "adv"],
               [F.term("sma", "50-day avg"), F.money(sig.sma50), "adv"], [F.term("sma", "200-day avg"), F.money(sig.sma200), "adv"], ["From 52-wk high", F.pct(-sig.pct_below_high, 0)],
               [F.term("stop", "Stop-loss idea"), `${F.money(sig.stop_loss)} <span class="muted small">(-${F.pct(sig.stop_pct, 0, false)})</span>`]])}
@@ -997,6 +1023,12 @@
     try { data = await load("data/funds.json"); }
     catch { app.innerHTML = "<h1>Superinvestors</h1><p class='muted'>Fund data hasn't been built yet. Run <code>python -m pipeline.build</code>.</p>"; return; }
     const tk = (h) => (h.ticker ? link(h.ticker) : "");
+    // SEC filings shorten names ("Bank Of Amer Corp"): use our name for stocks on the list, tidy the rest
+    const known = Object.fromEntries((await summary()).stocks.map((r) => [r.ticker, r.company]));
+    const ABBR = { amer: "America", techn: "Technologies", tech: "Technology", hldgs: "Holdings", hldg: "Holding", intl: "International", grp: "Group",
+      svcs: "Services", corp: "Corp.", inc: "Inc.", co: "Co.", ltd: "Ltd.", of: "of", and: "and", the: "the", plc: "plc", com: ".com" };
+    const nm = (h) => F.esc(known[h.ticker] || String(h.name || "").toLowerCase().split(/\s+/).map((w, i) =>
+      ABBR[w] && !(i === 0 && /^(of|and|the)$/.test(w)) ? ABBR[w] : w.charAt(0).toUpperCase() + w.slice(1)).join(" ").replace(/ \.com/, ".com"));
     const KIND = { NEW: ["up", "▲ New"], ADDED: ["up", "▲ Added"], TRIMMED: ["down", "▼ Trimmed"], "SOLD OUT": ["down", "▼ Sold out"] };
     const funds = [...data.funds].sort((a, b) => (a.stale - b.stale) || (b.total_value - a.total_value));
     app.innerHTML = `
@@ -1007,8 +1039,8 @@
       <div class="grid cols-3">
         <div class="card">
           <h2>Most widely held</h2>
-          <p class="card-sub">Stocks that are at least 1% of the portfolio at several funds (current filers only).</p>
-          <ul class="mini-list">${data.popular.slice(0, 15).map((p) => `<li><span>${tk(p)} <span class="small">${F.esc(p.name)}</span></span>
+          <p class="card-sub">Stocks that make up at least 1% of the portfolio at several funds (current filers only). Smaller positions don't count here, so totals are lower than on the Market page.</p>
+          <ul class="mini-list">${data.popular.slice(0, 15).map((p) => `<li><span>${tk(p)} <span class="small">${nm(p)}</span></span>
             <span class="small muted" title="${F.esc(p.funds.join(", "))}">${p.count} funds</span></li>`).join("")}</ul>
         </div>
         <div class="card span-2">
@@ -1026,9 +1058,9 @@
             ${x.stale ? " · <b>this is their latest 13F and it's old; the fund may have stopped filing</b>" : ""}</p>
           <div class="grid cols-2" style="gap:12px">
             <div><h3>Top positions</h3><table><tbody>${x.top.slice(0, 10).map((h) => `<tr>
-              <td style="white-space:normal">${tk(h)} <span class="small">${F.esc(h.name)}</span></td><td class="r num small">${F.pct(h.weight, 1, false)}</td></tr>`).join("")}</tbody></table></div>
+              <td style="white-space:normal">${tk(h)} <span class="small">${nm(h)}</span></td><td class="r num small">${F.pct(h.weight, 1, false)}</td></tr>`).join("")}</tbody></table></div>
             <div><h3>Changes since ${F.date(x.previous_period)}</h3>
-              ${x.changes.length ? `<table><tbody>${x.changes.slice(0, 10).map((c) => `<tr><td style="white-space:normal">${tk(c)} <span class="small">${F.esc(c.name)}</span></td>
+              ${x.changes.length ? `<table><tbody>${x.changes.slice(0, 10).map((c) => `<tr><td style="white-space:normal">${tk(c)} <span class="small">${nm(c)}</span></td>
                 <td class="small"><span class="${KIND[c.kind][0]}">${KIND[c.kind][1]}</span>${F.ok(c.pct_change) ? ` <span class="num">${F.pct(c.pct_change, 0)}</span>` : ""}</td></tr>`).join("")}</tbody></table>
                 ${x.changes_total > 10 ? `<p class="muted small">…and ${x.changes_total - 10} more</p>` : ""}` : '<p class="muted small">No position changed by 10% or more.</p>'}</div>
           </div></div>`).join("")}
@@ -1254,6 +1286,11 @@
       const file = e.target.files[0]; e.target.value = "";
       if (!file) return;
       const r = Prefs.readBackup(await file.text());
+      if (r.ok && r.data["stockscope.paper.v1"] && window.Paper) {   // the same checks as the portfolio page's own restore
+        let pf = null; try { pf = JSON.parse(r.data["stockscope.paper.v1"]); } catch { /* reported below */ }
+        const bad = pf && Array.isArray(pf.portfolios) && !pf.portfolios.length && !r.portfoliosOnly ? null : Paper.check(pf);
+        if (bad) { r.ok = false; r.error = `Couldn't restore: ${bad}`; }
+      }
       if (!r.ok) { confirmBox.hidden = true; status.textContent = r.error; return; }
       status.textContent = "";
       confirmBox.hidden = false;
@@ -1350,15 +1387,19 @@
       else if (parts[0] === "topfunds") { setNav("topfunds"); await window.topFundsPage(app, params); }
       else if (parts[0] === "galaxy") await galaxyPage(params);
       else if (parts[0] === "settings") await settingsPage(params);
-      else await home();
-      window.scrollTo(0, 0);
+      else if (!parts[0] || parts[0] === "home") await home();
+      else { setNav(""); app.innerHTML = `<h1>Page not found</h1><p>There's no page at <code>#/${F.esc(path)}</code>. It may be an old or mistyped link.</p><p><a class="btn primary" href="#/">Go to Home</a> <a class="btn" href="#/screener">Browse every stock</a></p>`; }
+      const after = window.__afterRoute; window.__afterRoute = null;
+      if (after) after(); else window.scrollTo(0, 0);
       if (parts[0] === "investors" && params.get("fund")) document.getElementById("fund-" + params.get("fund"))?.scrollIntoView();
       wrapTables();
       keyboardScroll();
       // each page gets its own tab title, so history and tabs can be told apart
       const h1 = app.querySelector("h1");
-      document.title = parts[0] && h1 ? `${h1.textContent.trim()} · StockScope` : "StockScope - growth stock research";
+      document.title = parts[0] && parts[0] !== "home" && h1 ? `${(h1.dataset.title || h1.textContent).trim()} · StockScope` : "StockScope - growth stock research";
       window.Alerts.badge();    // watchlist or portfolio may have changed
+      const ae = document.activeElement;   // a page picked from a menu: focus its heading, not <body> or a closed menu
+      if (h1 && (ae === document.body || !ae.offsetParent || ae.closest(".nav-more-menu, .more-menu, .nav"))) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
     } catch (err) {
       console.error(err);
       app.innerHTML = `<h1>Couldn't load data</h1><p class="muted">${F.esc(err.message)}</p>

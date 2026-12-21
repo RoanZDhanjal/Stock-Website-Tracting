@@ -67,7 +67,7 @@
     const axis = el("g", { class: "axis" }, svg);
     for (const t of niceTicks(min, max, Math.max(4, Math.round(H / 60)))) {
       el("line", { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), class: "gridline" }, axis);
-      const tx = el("text", { x: W - m.r + 8, y: y(t) + 4 }, axis);
+      const tx = el("text", { x: W - m.r + 8, y: y(t) + 4, class: "ylab" }, axis);
       tx.textContent = opts.yFormat ? opts.yFormat(t) : "$" + (t >= 1000 ? t.toLocaleString("en-US", { maximumFractionDigits: 0 }) : +t.toFixed(2));
     }
     // x ticks: ~6 evenly spaced dates
@@ -103,7 +103,7 @@
     for (const ref of opts.refs || []) {
       if (ref.value < min || ref.value > max) continue;
       el("line", { x1: m.l, x2: W - m.r, y1: y(ref.value), y2: y(ref.value), stroke: css("--text-2"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, svg);
-      const t = el("text", { x: W - m.r - 4, y: y(ref.value) - 5, "text-anchor": "end", fill: css("--text-2"), "font-size": 11 }, svg);
+      const t = el("text", { x: W - m.r - 4, y: y(ref.value) - 5, "text-anchor": "end", fill: css("--text-2"), "font-size": 11, class: "ylab" }, svg);
       t.textContent = ref.label;
     }
 
@@ -124,7 +124,7 @@
         const v = s.values[i];
         if (v === null || v === undefined) { dots[k].setAttribute("opacity", 0); return; }
         dots[k].setAttribute("cx", x(i)); dots[k].setAttribute("cy", y(v)); dots[k].setAttribute("opacity", 1);
-        rows += `<div><span class="sw" style="background:${s.color}"></span>${s.name}: <b>${(opts.tipFormat || opts.yFormat || F.money)(v)}</b></div>`;
+        rows += `<div><span class="sw" style="background:${s.color}"></span>${s.name}: <b class="tip-v">${(opts.tipFormat || opts.yFormat || F.money)(v)}</b></div>`;
       });
       tip.innerHTML = `<div class="t-head">${fmtDate(dates[i])}</div>${rows}`;
       tip.style.display = "block";

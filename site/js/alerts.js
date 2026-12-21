@@ -19,27 +19,28 @@
   }
   const daysBetween = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 864e5);
 
-  /** Stocks held in the active paper portfolio, with stop / target, if the portfolio page is loaded. */
+  /** Every position in every paper portfolio, with its stop / target and the portfolio's name. */
   function paperHoldings() {
-    if (!window.Paper) return {};
-    const s = window.Paper.loadState();
-    const p = s.portfolios.find((x) => x.id === s.active) || s.portfolios[0];
-    if (!p) return {};
-    const st = window.Paper.replay(p);
-    return st.error ? {} : Object.fromEntries(Object.entries(st.holdings).map(([t, h]) => [t, { ...h, portfolio: p.name }]));
+    if (!window.Paper) return [];
+    const out = [];
+    for (const p of window.Paper.loadState().portfolios) {
+      const st = window.Paper.replay(p);
+      if (!st.error) for (const [t, h] of Object.entries(st.holdings)) out.push({ ...h, t, portfolio: p.name });
+    }
+    return out;
   }
 
   /** Alerts that depend on this browser's watchlist and paper portfolio. Newest / most urgent first. */
   function personal(s) {
     const wl = watchlist(), held = paperHoldings();
-    const mine = new Set([...wl, ...Object.keys(held)]);
+    const mine = new Set([...wl, ...held.map((h) => h.t)]);
     const researched = new Set(s.stocks.map((r) => r.ticker));
     const rows = Object.fromEntries([...s.stocks, ...(s.extra || []).map((e) => ({ ...e, company: e.name })),
       ...s.benchmarks.map((b) => ({ ...b, company: `${b.name} index fund` }))].map((r) => [r.ticker, r]));
     const out = [];
     const on = (k) => !window.Prefs || Prefs.alertOn(k);
-    if (on("stops")) for (const [t, h] of Object.entries(held)) {
-      const r = rows[t];
+    if (on("stops")) for (const h of held) {
+      const t = h.t, r = rows[t];
       if (!r) continue;
       const base = { ticker: t, company: r.company, noLink: !researched.has(t) };
       if (h.stop && r.price <= h.stop)
@@ -66,7 +67,7 @@
       }
     }
     const order = { critical: 0, serious: 1, warning: 2, good: 3 };
-    return { items: out.sort((a, b) => order[a.severity] - order[b.severity] || (b.date || "").localeCompare(a.date || "")), mine, wl, held };
+    return { items: out.sort((a, b) => order[a.severity] - order[b.severity] || (b.date || "").localeCompare(a.date || "")), mine, wl, held: Object.fromEntries(held.map((h) => [h.t, h])) };
   }
 
   /** "WAIT → BUY / HOLD" drawn with the site's signal badges, or the plain title for other events. */
@@ -77,7 +78,9 @@
     const t = String(text || "")
       .replace(/\s*\(RSI (above|below) \d+\)/i, (m, dir) => (dir.toLowerCase() === "above" ? " (rose fast)" : " (fell fast)"))
       .replace(/^RSI \d+:\s*/i, "")
-      .replace(/,\s*RSI \d+(?=,)/i, "");
+      .replace(/,\s*RSI \d+(?=[,.]|$)/i, "")
+      .replace(/\s*\(RSI \d+\)/i, "")
+      .replace(/RSI \d+ says (it )?/i, "it ");
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
 
@@ -131,7 +134,7 @@
     const byDate = {};
     feed.forEach((a) => (byDate[a.date] = byDate[a.date] || []).push(a));
     const scopeEmpty = scope === "watch" && !me.wl.size ? "Your watchlist is empty. Star (☆) stocks anywhere on the site to follow them here."
-      : scope === "paper" && !Object.keys(me.held).length ? 'No open positions in your paper portfolio. <a href="#/portfolio">Open the paper portfolio</a>.'
+      : scope === "paper" && !Object.keys(me.held).length ? 'No open positions in your paper portfolios. <a href="#/portfolio">Open the paper portfolio</a>.'
       : scope === "sectors" && !mySectors.length ? 'Pick the sectors you care about in <a href="#/settings">Settings</a> to filter alerts by them.' : "";
 
     app.innerHTML = `
@@ -144,7 +147,7 @@
 
       <div class="card">
         <h2>For you</h2>
-        <p class="card-sub">From your watchlist (${me.wl.size} stock${me.wl.size === 1 ? "" : "s"}) and paper portfolio
+        <p class="card-sub">From your watchlist (${me.wl.size} stock${me.wl.size === 1 ? "" : "s"}) and paper portfolios
           (${Object.keys(me.held).length} position${Object.keys(me.held).length === 1 ? "" : "s"}): stop-loss and target hits, earnings in the next week, and signal changes and estimate changes in the last 5 days.
           Saved in this browser only. <a href="#/settings">Choose which alerts you get</a>.</p>
         ${me.items.length ? `<ul class="alert-list">${me.items.map((a) => alertRow(a)).join("")}</ul>`
@@ -206,5 +209,5 @@
   }
 
   window.alertsPage = alertsPage;
-  window.Alerts = { personal, alertRow, badge, niceDate, TYPES };
+  window.Alerts = { personal, alertRow, badge, niceDate, plain, TYPES };
 })();
