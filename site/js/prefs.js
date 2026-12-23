@@ -140,7 +140,7 @@
   /** Keep two snapshots: the latest data day seen and the one before it, so changes stay visible all day. */
   function rollSeen(asOf, stocks, prev = json(KEYS.seen, null)) {
     const cur = {};
-    for (const r of stocks) cur[r.ticker] = { price: r.price, signal: r.signal, quant: r.quant };
+    for (const r of stocks) cur[r.ticker] = { price: r.close ?? r.price, signal: r.signal, quant: r.quant };
     let next;
     if (!prev || !prev.cur) next = { as_of: asOf, prev: null, prev_as_of: null, cur };
     else if (prev.as_of === asOf) next = { ...prev, cur: { ...prev.cur, ...cur } };

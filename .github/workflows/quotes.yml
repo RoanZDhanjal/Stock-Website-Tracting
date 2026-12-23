@@ -1,0 +1,40 @@
+name: Daytime prices
+
+# Every 15 minutes in market hours: fetch the latest prices and put them on the "quotes" branch, which only ever
+# holds that one file. The site's pages read it from there. GitHub often starts these runs late, so prices are
+# usually 15 to 45 minutes old. Grades and signals come from the daily build (update-site.yml).
+
+on:
+  schedule:
+    - cron: "5,20,35,50 13-21 * * 1-5"   # covers 9:30am to 4pm New York time, summer and winter
+  workflow_dispatch:                       # "Run workflow" button
+  push:
+    branches: [main]
+    paths: [pipeline/quotes.py, .github/workflows/quotes.yml]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: quotes
+  cancel-in-progress: false
+
+jobs:
+  prices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch prices
+        run: python3 -m pipeline.quotes out/quotes.json ${{ github.event_name != 'schedule' && '--now' || '' }}
+      - name: Publish them on the quotes branch
+        run: |
+          [ -f out/quotes.json ] || exit 0
+          if git fetch -q --depth=1 origin quotes 2>/dev/null && git show FETCH_HEAD:quotes.json | cmp -s - out/quotes.json; then
+            echo "Nothing new."; exit 0
+          fi
+          file=$(git hash-object -w out/quotes.json)
+          tree=$(printf '100644 blob %s\tquotes.json\n' "$file" | git mktree)
+          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit-tree "$tree" -m "Latest prices")
+          git push -q --force origin "$commit:refs/heads/quotes"

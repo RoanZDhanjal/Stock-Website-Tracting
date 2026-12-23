@@ -77,12 +77,13 @@ site/                    the static website (plain HTML/CSS/JS, no build step)
   js/prefs.js            visitor settings: risk level, colors, saved screens, backup / restore
   js/galaxy.js           the 3D stock map (Galaxy page and the Home preview)
   js/topfunds.js         the Top 10 funds of the week page
+  js/live.js             daytime prices laid over the daily build
   js/congress.js         the Congress trades pages and the stock page's Congress card
   vendor/                copied in so the site needs no outside servers: TradingView Lightweight Charts (Apache 2.0),
                          three.js 0.188 cut down to what the Galaxy uses (MIT, three/README.txt says how to rebuild it),
                          the Space Grotesk font for Aurora's headings (OFL 1.1)
 tests/                   pytest; tests/js/ has Node tests for the browser code
-.github/workflows/       weekday data refresh + GitHub Pages deploy
+.github/workflows/       weekday data refresh + GitHub Pages deploy; daytime prices
 ```
 
 ## The weekly fund write-up
@@ -166,7 +167,16 @@ Step-by-step guide, including a custom domain and a pre-launch checklist:
 **[docs/going-public.md](docs/going-public.md)**. The short version:
 
 The workflow in `.github/workflows/update-site.yml` rebuilds the data every weekday after the
-market closes and deploys `site/` to GitHub Pages. To turn it on:
+market closes, checks it (`pipeline/check.py`) and deploys `site/` to GitHub Pages. If the check
+finds something wrong, the site keeps its last good version and GitHub emails you.
+
+A second workflow, `.github/workflows/quotes.yml`, fetches the latest prices about every 15 minutes
+while the market is open (`pipeline/quotes.py`) and puts them on the `quotes` branch, which holds only
+that file. The pages read it from there (`site/js/live.js`; the address is `quotes` in `window.SITE`).
+GitHub often starts these runs late, so expect prices to be 15 to 45 minutes old. Grades and signals
+always use closing prices.
+
+To turn it on:
 
 1. Repository **Settings → Pages → Source: GitHub Actions**. (Pages on a *private* repository
    needs a paid GitHub plan; otherwise make the repo public or host `site/` anywhere static,
