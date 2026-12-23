@@ -236,3 +236,19 @@ def test_build_keeps_a_chamber_when_its_source_is_down(tmp_path, monkeypatch):
     assert [t["t"] for t in doc["trades"]] == ["NVDA"]
     assert doc["featured"] == ["P000197"] and doc["members"][0]["note"]
     assert json.loads(out.read_text())["filings"][0]["doc"] == "20000001"
+
+
+def test_held_members_show_filings_but_no_trades(tmp_path, monkeypatch):
+    out = tmp_path / "congress.json"
+    cached = {"doc": "9116211", "m": "P000197", "chamber": "house", "filed": "2026-12-01", "url": "u",
+              "status": "read", "n": 1, "v": C.PARSER, "read_at": "2026-12-02", "first": "Nancy", "last": "Pelosi"}
+    trade = {"m": "P000197", "d": "9116211", "o": "spouse", "t": "NVDA", "a": "NVIDIA", "k": "stock", "x": "exchange",
+             "dt": "2026-11-20", "fd": "2026-12-01", "lo": 1001, "hi": 15000}
+    out.write_text(json.dumps({"parser": C.PARSER, "filings": [cached], "trades": [trade]}))
+    monkeypatch.setattr(C, "HELD", {"P000197"})
+    monkeypatch.setattr(C, "get", lambda url, *a, **k: json.dumps(LEGIS).encode())
+    monkeypatch.setattr(C, "house_index", lambda year: (_ for _ in ()).throw(OSError("down")))
+    monkeypatch.setattr(C, "senate_filings", lambda since: ([], None))
+    doc = C.build(today=date(2026, 12, 21), out=out, live_url=None, prices=False)
+    assert doc["trades"] == [] and doc["filings"][0]["status"] == "paper"
+    assert doc["filings"][0]["v"] != C.PARSER      # read again once the member is no longer held

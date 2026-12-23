@@ -57,6 +57,8 @@ LEGISLATORS_PAST = "https://raw.githubusercontent.com/unitedstates/congress-legi
 SEC_TICKERS = "https://www.sec.gov/files/company_tickers.json"
 
 WINDOW_DAYS = 365        # filings from the last year
+# Members whose scanned forms can't be read reliably: their filings are linked, and no trades are shown.
+HELD = {"M001157"}       # Michael McCaul: a grid with fewer columns than the one read_scan knows
 PARSER = 3               # bump to read every cached filing again after a parser change
 # Members whose trades get their own section on the page.
 FEATURED = {
@@ -956,7 +958,9 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
         c = cache.get(f["doc"])
         if f["m"] not in members.info and c and c.get("member"):
             members.info[f["m"]] = {k: v for k, v in c["member"].items() if k != "note"}
-        if c and c.get("status") in ("read", "paper") and c.get("v") == PARSER:
+        if f["m"] in HELD:
+            f.update(status="paper", read_at=None, trades=[])
+        elif c and c.get("status") in ("read", "paper") and c.get("v") == PARSER:
             f.update(status=c["status"], read_at=c.get("read_at"), trades=c["trades"])
         else:
             todo.append(f)
@@ -1025,7 +1029,7 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
         "members": sorted(({**members.info[m], **({"note": FEATURED[m]} if m in FEATURED else {})}
                            for m in used | set(FEATURED) if m in members.info), key=lambda m: m["name"]),
         "filings": sorted(({"doc": f["doc"], "m": f["m"], "chamber": f["chamber"], "filed": f["filed"],
-                            "url": f["url"], "status": f["status"], "n": len(f["trades"]), "v": PARSER,
+                            "url": f["url"], "status": f["status"], "n": len(f["trades"]), "v": 0 if f["m"] in HELD else PARSER,
                             "read_at": f.get("read_at")} for f in kept), key=lambda f: f["filed"], reverse=True),
         "trades": trades,
         "errors": sum(1 for f in filings if f.get("status") == "error"),
