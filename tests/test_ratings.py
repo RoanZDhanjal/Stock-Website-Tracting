@@ -29,8 +29,8 @@ def test_better_stock_scores_higher_and_negative_valuations_ignored():
     out = ratings.grade_universe({"GOOD": good, "BAD": bad, "LOSS": loss})
     assert out["GOOD"]["quant"] > out["BAD"]["quant"]
     assert out["GOOD"]["factors"]["value"]["grade"] == "A+"
-    # negative P/E and NaN P/S don't count, so LOSS is graded on analyst upside alone
-    assert out["LOSS"]["factors"]["value"]["metrics_used"] == 1
+    # negative P/E and NaN P/S don't count, and analysts' price targets alone don't make a stock good value
+    assert out["LOSS"]["factors"]["value"]["grade"] is None and out["LOSS"]["quant"] is not None
     assert 1 <= out["BAD"]["quant"] <= 5
 
 

@@ -99,7 +99,24 @@
     return `${party}${m.state || ""}${F.ok(m.district) ? "-" + (m.district || "at large") : ""}`;
   }
 
-  const API = { amt, mid, stats, netByStock, popular, copyScore, filter, seat, daysBefore };
+  /** When a trade was made, in words: its date, or why there isn't one. */
+  function when(t) {
+    if (t.dt) return { text: F.date(t.dt), known: true };
+    if (t.wd) return { text: `Form says ${F.date(t.wd)}`, known: false };      // a slip: dated after the report itself
+    return { text: t.ocr ? "Date not readable" : "No date given", known: false };
+  }
+
+  /** What a report in a member's list holds: "12 trades", "replaced by a corrected report" ... */
+  function filingNote(f) {
+    if (f.status === "paper") return "paper filing, not read automatically";
+    if (f.by) return "replaced by a corrected report";
+    const g = f.gaps || {}, lost = [];
+    if (g.pages) lost.push(`${g.pages} page${g.pages === 1 ? "" : "s"}`);
+    if (g.rows) lost.push(`${g.rows} line${g.rows === 1 ? "" : "s"}`);
+    return `${f.n.toLocaleString()} trade${f.n === 1 ? "" : "s"}${lost.length ? `, ${lost.join(" and ")} not readable` : ""}`;
+  }
+
+  const API = { when, filingNote, amt, mid, stats, netByStock, popular, copyScore, filter, seat, daysBefore };
   if (typeof module !== "undefined") module.exports = API;
   if (typeof window === "undefined") return;
   window.Congress = API;
@@ -125,11 +142,14 @@
 
   function tradeRows(d, trades, { member = true } = {}) {
     const mem = new Map(d.members.map((m) => [m.id, m]));
+    const docs = new Map(d.filings.map((f) => [f.doc, f]));
     return trades.map((t) => {
-      const m = mem.get(t.m);
-      const what = `${tick(t)}${t.t ? " " : ""}<span class="${t.t ? "small muted" : ""}">${F.esc(t.a)}</span>${kindNote(t)}${t.n ? `<div class="small muted cg-note">${F.esc(t.n)}</div>` : ""}`;
+      const m = mem.get(t.m), f = docs.get(t.d), w = when(t);
+      const report = `reported ${F.date(t.fd, true)}`;
+      const link = f ? `<a href="${F.esc(f.url)}" target="_blank" rel="noopener noreferrer" title="Open the original filing">${report}<span class="sr-only">, open the original filing</span></a>` : report;
+      const what = `${tick(t)}${t.t ? " " : ""}<span class="${t.t ? "small muted" : ""}">${F.esc(t.a)}</span>${kindNote(t)}${t.ocr ? ' <span class="pill" title="Read by text recognition from a scanned paper form. Check the original before relying on it.">scanned</span>' : ""}${t.n ? `<div class="small muted cg-note">${F.esc(t.n)}</div>` : ""}`;
       return `<tr role="row">
-        <td role="cell" class="num cg-when">${F.date(t.dt)}<div class="small muted">reported ${F.date(t.fd, true)}</div></td>
+        <td role="cell" class="num cg-when">${w.known ? w.text : `<span class="small">${F.esc(w.text)}</span>`}${!w.known && t.nd ? `<div class="small muted">by ${F.date(t.nd, true)}</div>` : ""}<div class="small muted">${link}</div></td>
         ${member ? `<td role="cell" class="cg-who">${memberLink(m)}<div class="small muted">${F.esc(seat(m))}</div></td>` : ""}
         <td role="cell" class="cg-type">${sideTag(t)}<div class="small muted">${OWNER[t.o] || ""}</div></td>
         <td role="cell" class="cg-what">${what}</td>
@@ -150,8 +170,10 @@
   /** A paged trade list: the first 50, then a button for more. */
   function pagedTrades(el, d, trades, opts = {}) {
     let shown = Math.min(PAGE, trades.length);
+    const senate = new Set(d.filings.filter((f) => f.chamber === "senate").map((f) => f.doc));
     const draw = () => {
-      el.innerHTML = trades.length ? `${tradeTable(d, trades.slice(0, shown), opts)}
+      el.innerHTML = trades.length ? `${trades.slice(0, shown).some((t) => senate.has(t.d)) ? `<p class="small muted">Click "reported" to open the original filing. The Senate's site asks you to accept its terms first: do that once, then click the link again.</p>` : '<p class="small muted">Click "reported" to open the original filing.</p>'}
+        ${tradeTable(d, trades.slice(0, shown), opts)}
         <p class="small muted cg-count">Showing ${shown.toLocaleString()} of ${trades.length.toLocaleString()} trades.
         ${shown < trades.length ? `<button type="button" class="btn cg-more">Show ${Math.min(PAGE * 4, trades.length - shown).toLocaleString()} more</button>` : ""}</p>`
         : '<p class="muted">No trades match.</p>';
@@ -211,7 +233,7 @@
       ${netBars(net)}
       <h3>Latest trades</h3>
       <ul class="mini-list cg-latest">${trades.slice(0, 5).map((t) => `<li><span>${sideTag(t)} ${tick(t) || `<span class="small">${F.esc(t.a.slice(0, 40))}</span>`}${kindNote(t)}</span>
-        <span class="small muted num">${amt(t.lo, t.hi)}, ${F.date(t.dt || t.fd, true)}</span></li>`).join("") || '<li class="muted">No trades reported in the past year.</li>'}</ul>
+        <span class="small muted num">${amt(t.lo, t.hi)}, ${F.date(t.dt || t.nd || t.fd, true)}</span></li>`).join("") || '<li class="muted">No trades reported in the past year.</li>'}</ul>
       <p><a class="btn" href="#/congress?m=${encodeURIComponent(m.id)}">All ${s.n.toLocaleString()} trades</a></p>
     </section>`;
   }
@@ -232,9 +254,10 @@
           House reports come from the <a href="https://disclosures-clerk.house.gov/FinancialDisclosure" target="_blank" rel="noopener noreferrer">House Clerk</a>,
           Senate reports from the <a href="https://efdsearch.senate.gov/search/" target="_blank" rel="noopener noreferrer">Senate's disclosure site</a>.</li>
         <li>${d.filings.length.toLocaleString()} reports filed since ${F.date(d.since)} are read here, every weekday.
-          ${ocr ? `${ocr.toLocaleString()} trades come from scanned paper forms read by text recognition, so a name or date there can be off; each trade links back to its filing.` : ""}
+          A report that was later corrected counts once.
+          ${ocr ? `${ocr.toLocaleString()} trades, marked "scanned", come from paper forms read by text recognition, so a name or date there can be off. The "reported" date on every trade opens its filing, so you can check.` : ""}
           ${paper ? `${paper} handwritten or unusual paper filings can't be read automatically and are listed on each member's page instead.` : ""}</li>
-        <li>"Stock since" is how the stock has moved from the trade date to the latest close. For options it's the underlying stock, not the option.</li>
+        <li>"Stock since" is how the stock's price has moved from the trade date to the latest close, without dividends. For options it's the underlying stock, not the option.</li>
         <li>A member's trades are often made by a spouse, a child or a family trust, and some are in accounts run by a broker. Seeing a trade weeks later and copying it is not the same trade.</li>
       </ul>
       <p class="small muted">Updated ${F.date(d.updated)}. Parties from the congress-legislators project. Not advice.</p>
@@ -331,9 +354,9 @@
             <div class="table-wrap"><table><thead><tr><th>Stock</th><th class="r">Buys</th><th class="r">Sells</th><th class="r">≈ Net</th></tr></thead>
             <tbody>${net.map((r) => `<tr><td>${tick(r)}</td><td class="r num">${r.buys}</td><td class="r num">${r.sells}</td><td class="r num">${r.net >= 0 ? "+" : "−"}${F.compact(Math.abs(r.net))}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
         </section>
-        <section class="card"><h2>Reports filed</h2><p class="card-sub">Each one opens the original filing.</p>
+        <section class="card"><h2>Reports filed</h2><p class="card-sub">Each one opens the original filing.${m.chamber === "senate" ? " The Senate's site asks you to accept its terms first: do that once, then click again." : ""}</p>
           <ul class="mini-list">${filings.map((f) => `<li><a href="${F.esc(f.url)}" target="_blank" rel="noopener noreferrer">${F.date(f.filed)}</a>
-            <span class="small muted">${f.status === "paper" ? "paper filing, not read automatically" : `${f.n} trade${f.n === 1 ? "" : "s"}`}</span></li>`).join("")}</ul>
+            <span class="small muted">${filingNote(f)}</span></li>`).join("")}</ul>
         </section>
       </div>
       <section class="card" style="margin-top:16px"><h2>All trades</h2>
@@ -374,7 +397,7 @@
     try {
       d = await data();
     } catch {
-      app.innerHTML = `<h1>Congress trades</h1><p class="muted">The Congress trades haven't been built yet. They're made with <code>python -m pipeline.congress</code>.</p>`;
+      app.innerHTML = window.SS.failed("Congress trades");
       return;
     }
     const m = params.get("m"), t = params.get("t");
@@ -386,14 +409,18 @@
   /** The card on a stock page: who in Congress traded it in the past year. */
   window.congressCard = async function (el, ticker) {
     let d;
-    try { d = await data(); } catch { el.innerHTML = '<p class="muted small">Congress trades aren\'t available right now.</p>'; return; }
-    const trades = d.trades.filter((t) => t.t === ticker);
+    try { d = await window.SS.load(`data/congress/${encodeURIComponent(ticker)}.json`); }     // this stock's trades only
+    catch (err) {
+      if (err.status !== 404) { el.innerHTML = '<p class="muted small">Congress trades didn\'t load. Reload the page to try again.</p>'; return; }
+      d = { trades: [], members: [] };
+    }
+    const trades = d.trades;
     if (!trades.length) { el.innerHTML = `<p class="muted">No member of Congress reported trading ${F.esc(ticker)} in the past year.</p>`; return; }
     const s = stats(trades);
     const mem = new Map(d.members.map((m) => [m.id, m]));
     const who = new Set(trades.map((t) => t.m)).size;
     el.innerHTML = `<p>${who} member${who === 1 ? "" : "s"}: ${s.buys} buy${s.buys === 1 ? "" : "s"} (≈ ${F.compact(s.bought)}) and ${s.sells} sell${s.sells === 1 ? "" : "s"} (≈ ${F.compact(s.sold)}) reported in the past year.</p>
-      <ul class="mini-list">${trades.slice(0, 5).map((t) => `<li><span>${sideTag(t)} ${memberLink(mem.get(t.m))}${kindNote(t)}</span><span class="small muted num">${amt(t.lo, t.hi)}, ${F.date(t.dt || t.fd, true)}</span></li>`).join("")}</ul>
+      <ul class="mini-list">${trades.slice(0, 5).map((t) => `<li><span>${sideTag(t)} ${memberLink(mem.get(t.m))}${kindNote(t)}</span><span class="small muted num">${amt(t.lo, t.hi)}, ${F.date(t.dt || t.nd || t.fd, true)}</span></li>`).join("")}</ul>
       <p class="small"><a href="#/congress?t=${encodeURIComponent(ticker)}">All ${s.n} Congress trades in ${F.esc(ticker)}</a></p>`;
   };
 })();

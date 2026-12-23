@@ -58,3 +58,24 @@ test("the app manifest points at icons that exist", () => {
   for (const i of m.icons) readFileSync(new URL(`../../site/${i.src}`, import.meta.url));
   assert.ok(m.icons.some((i) => i.sizes === "512x512") && m.icons.some((i) => i.sizes === "192x192"));
 });
+
+test("search knows nicknames and dotted tickers, and lists researched stocks before price-only ones", () => {
+  const list = [{ ticker: "GOOGL", company: "Alphabet", market_cap: 4e12 }, { ticker: "KO", company: "Coca-Cola" }, { ticker: "BRK-B", company: "Berkshire Hathaway" },
+    { ticker: "AAPL", company: "Apple", extra: true }, { ticker: "APP", company: "AppLovin" }];
+  const first = (q) => (S.rank(list, q)[0] || {}).ticker;
+  assert.equal(first("google"), "GOOGL");
+  assert.equal(first("coke"), "KO");
+  assert.equal(first("BRK.B"), "BRK-B");
+  assert.equal(first("brkb"), "BRK-B");
+  assert.equal(first("apple"), "AAPL");
+  assert.equal(first("appl"), "APP");      // both fit: the researched one comes first
+  assert.equal(S.rank(list, "zzzz").length, 0);
+});
+
+test("a market day is only called today on that day in New York", () => {
+  const evening = new Date("2026-12-24T02:00:00Z");         // still the 23rd in New York
+  assert.equal(F.nyDay(evening), "2026-12-23");
+  assert.equal(F.dayName("2026-12-23", evening), "today");
+  assert.equal(F.onDay("2026-12-22", evening), "on Dec 22");
+  assert.equal(F.dayName("2026-12-22", evening), "Dec 22");
+});

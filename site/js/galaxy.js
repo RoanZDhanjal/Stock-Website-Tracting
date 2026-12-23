@@ -503,7 +503,7 @@
         parts.push("</g>");
       }
       wrap.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="gx-heat" role="img"
-        aria-label="Heat map of the stocks by group, colored by ${by === "quant" ? "quant rating" : "today's price move"}. The table below lists every value.">${parts.join("")}</svg>`;
+        aria-label="Heat map of the stocks by group, colored by ${by === "quant" ? "quant rating" : "the last day's price move"}. The table below lists every value.">${parts.join("")}</svg>`;
     };
     const tileOf = (e) => e.target.closest && e.target.closest(".hm-tile");
     const at = (t) => { const svg = wrap.firstElementChild, k = svg.clientWidth / +svg.getAttribute("width") || 1; return { x: (t.x + t.w / 2) * k, y: (t.y + t.h / 2) * k }; };

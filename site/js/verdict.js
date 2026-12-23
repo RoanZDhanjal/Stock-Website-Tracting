@@ -24,17 +24,19 @@
   const days = (a, b) => Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5);
 
   /**
-   * x: { grades: {factor: "A-"...}, risk_level, risk_score, trend, signal, next_earnings, as_of }
+   * x: { grades: {factor: "A-"...}, makes_profit, risk_level, risk_score, trend, signal, next_earnings, as_of }
    * Returns { headline, detail, strengths: [factor], weaknesses: [factor] }.
    */
   function summarize(x) {
+    // a company without profits can only be cheap for its sales
+    const good = (k) => (k === "value" && x.makes_profit === false ? "a low price for its sales" : GOOD[k]);
     const graded = Object.entries(x.grades || {}).filter(([k, g]) => g && GOOD[k]);
     const strengths = graded.filter(([, g]) => g[0] === "A").sort((a, b) => rank(a[1]) - rank(b[1])).slice(0, 3).map(([k]) => k);
     const weaknesses = graded.filter(([, g]) => g[0] === "D" || g[0] === "F").sort((a, b) => rank(b[1]) - rank(a[1])).slice(0, 2).map(([k]) => k);
 
     let headline;
-    if (strengths.length && weaknesses.length) headline = `${cap(list(strengths.map((k) => GOOD[k])))}, but ${list(weaknesses.map((k) => WEAK[k]))}.`;
-    else if (strengths.length) headline = `${cap(list(strengths.map((k) => GOOD[k])))}, with no weak grades.`;
+    if (strengths.length && weaknesses.length) headline = `${cap(list(strengths.map(good)))}, but ${list(weaknesses.map((k) => WEAK[k]))}.`;
+    else if (strengths.length) headline = `${cap(list(strengths.map(good)))}, with no weak grades.`;
     else if (weaknesses.length) headline = `No standout strengths, and ${list(weaknesses.map((k) => WEAK[k]))}.`;
     else if (graded.length) headline = "Middle of the pack: no grade stands out either way.";
     else headline = "Not enough data yet to grade this stock.";
@@ -57,7 +59,8 @@
   function fromStock(d) {
     const grades = {};
     for (const [k, v] of Object.entries((d.grades && d.grades.factors) || {})) grades[k] = v && v.grade;
-    return summarize({ grades, risk_level: d.risk && d.risk.level, risk_score: d.risk && d.risk.score,
+    const f = d.fundamentals || {};
+    return summarize({ grades, makes_profit: f.trailing_pe > 0 || f.forward_pe > 0, risk_level: d.risk && d.risk.level, risk_score: d.risk && d.risk.score,
       trend: d.signals && d.signals.trend, signal: d.signals && d.signals.action, next_earnings: d.next_earnings, as_of: d.quote && d.quote.date });
   }
 

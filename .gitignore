@@ -3,3 +3,6 @@ __pycache__/
 .pytest_cache/
 *.png
 !site/**/*.png
+# built every day; an old copy here would show trades that have since been corrected
+site/data/congress.json
+site/data/congress/

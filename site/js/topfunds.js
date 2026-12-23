@@ -93,7 +93,7 @@
       if (!r.ok) throw new Error(r.status);
       d = await r.json();
     } catch {
-      app.innerHTML = `<h1>Top 10 funds of the week</h1><p class="muted">This week's ranking hasn't been built yet. It's made with <code>python -m pipeline.build</code>.</p>`;
+      app.innerHTML = window.SS.failed("this week's top funds");
       return;
     }
     const ranked = d.ranked.filter((f) => f.rank), top = ranked.slice(0, 10), rest = ranked.slice(10);
