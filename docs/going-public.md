@@ -24,7 +24,9 @@ The workflow (`.github/workflows/update-site.yml`) rebuilds the data and deploys
    goes only to the SEC; it is not shown on the site.
 5. **Actions → Refresh data and deploy site → Run workflow.** After 6-8 minutes the site is live at
    `https://<your-github-username>.github.io/Stock-Website-Tracting/`. After that it refreshes
-   itself every weekday at about 5:17pm New York time.
+   itself every weekday at about 5:17pm New York time, and prices update through the trading day
+   (`.github/workflows/quotes.yml`). If you copied the repository, put your own username in the
+   `quotes` address in `site/js/content.js`.
 
 Other free hosts (Cloudflare Pages, Netlify) also work and allow private repos, but they'd need
 an extra deploy step in the workflow (with an API token) so the daily data refresh still reaches them.

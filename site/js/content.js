@@ -4,7 +4,9 @@
 /* Site settings for the public version.
    contact: an email address or https:// link where people can send questions and corrections ("" hides the line).
    goatcounter: your GoatCounter site code (the "mysite" in mysite.goatcounter.com) to count page views; "" turns counting off. */
-window.SITE = { name: "StockScope", contact: "", goatcounter: "" };
+window.SITE = { name: "StockScope", contact: "", goatcounter: "",
+  // latest prices, written by .github/workflows/quotes.yml ("" to show closing prices only)
+  quotes: "https://raw.githubusercontent.com/RoanZDhanjal/Stock-Website-Tracting/quotes/quotes.json" };
 window.LEARN_HTML = `
 <div class="prose">
   <h1>Learn: investing basics</h1>
@@ -133,7 +135,8 @@ window.METHOD_HTML = `
   <ul>
     <li><b>The stock list</b> is StockScope's 2026-2027 high-growth research list (a Google Sheet the build reads each day): about 90 companies in a dozen categories, each with a growth driver,
       a forecast, the main risk and the source (TIKR, Zacks, Morningstar, Motley Fool, U.S. News, Simply Wall St and others).</li>
-    <li><b>Prices and fundamentals</b> come from Yahoo Finance through the free <code>yfinance</code> library, refreshed each weekday after the close.</li>
+    <li><b>Prices and fundamentals</b> come from Yahoo Finance through the free <code>yfinance</code> library. Prices update about every 15 to 45 minutes while the market is open, and pages say what time they are from.
+      Everything calculated from them (grades, risk, timing signals, alerts) uses closing prices and updates once, each weekday evening.</li>
     <li><b>Fund holdings</b> come from SEC EDGAR 13F filings for 13 well-known funds.</li>
     <li><b>Paper portfolios</b> can also use about 175 popular stocks and ETFs (price history only, no ratings), listed in <code>data/extra_tickers.csv</code>.</li>
   </ul>
@@ -254,12 +257,13 @@ window.ABOUT_HTML = () => `
     <li><b>Imported files and pasted cells</b> are read inside your browser and never uploaded.</li>
     <li><b>Linked Google Sheets</b> are fetched by your browser directly from Google, so Google sees that request under its own privacy policy.
       A sheet has to be shared as "anyone with the link" for this to work, which means anyone who has the link can view it: don't put account numbers or personal details in it.</li>
+    ${SITE.quotes ? `<li><b>Daytime prices</b> are fetched by your browser from GitHub, which also hosts this site. The request is the same for everyone: it doesn't say which stocks you look at.</li>` : ""}
     <li>The web host (for example GitHub Pages) may keep standard server logs such as IP addresses, under its own privacy policy.</li>
   </ul>
 
   <h2 id="data">Data sources</h2>
   <ul>
-    <li>Prices and company data: Yahoo Finance, collected with the open-source <code>yfinance</code> library. ${SITE.name} is not affiliated with or endorsed by Yahoo.</li>
+    <li>Prices and company data: Yahoo Finance, collected with the open-source <code>yfinance</code> library, and delayed. ${SITE.name} is not affiliated with or endorsed by Yahoo.</li>
     <li>Fund holdings and insider filings: U.S. SEC EDGAR (public filings).</li>
     <li>Research notes for each stock cite their original source on the stock page.</li>
     <li>Company names and tickers are trademarks of their owners and are used only to identify the companies. No affiliation is implied.</li>

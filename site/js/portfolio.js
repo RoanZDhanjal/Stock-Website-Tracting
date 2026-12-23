@@ -317,7 +317,7 @@
         Linked to a Google Sheet${p.source.tab ? ` (tab "${F.esc(p.source.tab)}")` : ""}. Refreshes when you open this page${p.source.synced ? `; last read ${F.esc(new Date(p.source.synced).toLocaleString())}` : ""}${p.source.skipped ? `, ${p.source.skipped} row${p.source.skipped === 1 ? "" : "s"} skipped` : ""}.
         <button class="btn small" id="pf-sync">Refresh now</button> <a href="${F.esc(p.source.url)}" target="_blank" rel="noopener noreferrer">Open sheet</a>
         <button class="btn small" id="pf-unlink" title="Keep the trades but stop refreshing from the sheet">Unlink</button></p>` : ""}
-      <p class="muted small">Started with ${M(p.start_cash, 0)}${startDate ? ` · first trade ${F.date(startDate)}` : ""} · prices are closing prices as of ${F.date(asOf)}, adjusted for dividends.
+      <p class="muted small">Started with ${M(p.start_cash, 0)}${startDate ? ` · first trade ${F.date(startDate)}` : ""} · ${Live.stamp(sum).replace(/^./, (c) => c.toLowerCase())}, trades and history adjusted for dividends.
         Saved in this browser only.</p>
 
       <div class="grid cols-4">
@@ -357,7 +357,7 @@
           </form>
           <div class="preview" id="t-preview">Pick a ticker and an amount.</div>
           <button class="btn primary" id="t-submit" style="margin-top:12px;width:100%" disabled>Place paper trade</button>
-          <p class="muted small" style="margin-top:8px">Trades fill at that day's close. Pick an earlier date to test an idea in the past.</p>
+          <p class="muted small" style="margin-top:8px">Trades fill at that day's close, up to the latest one (${F.date(asOf, true)}). Pick an earlier date to test an idea in the past.</p>
         </div>
       </div>
 

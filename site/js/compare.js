@@ -137,7 +137,7 @@
 
     app.innerHTML = `<h1>Compare stocks</h1><div class="card">${picker}${presets}</div><p class="loading">Loading…</p>`;
     bindPicker(tickers, go, known, sum);
-    const data = await Promise.all(tickers.map((t) => SS.load(`data/stocks/${t}.json`)));
+    const data = await Promise.all(tickers.map((t) => SS.stockData(t)));
     const bench = await SS.load("data/benchmarks.json");
     const colors = tickers.map((_, i) => css(COLORS[i]));
 
@@ -213,7 +213,7 @@
       <div class="grid cols-3" style="margin-top:16px">
         <div class="card span-2">
           <h2>Side by side</h2>
-          <p class="card-sub">★ marks the best value in each row (where "best" is clear-cut).</p>
+          <p class="card-sub">★ marks the best value in each row (where "best" is clear-cut). ${Live.stamp(sum)}. ${Live.basis(sum)}</p>
           <div class="table-wrap"><table class="cmp">
             <thead><tr><th><span class="sr-only">Measure</span></th>${data.map((d, i) => `<th><span class="key" style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${colors[i]}"></span>
               ${SS.link(d.ticker)}<div class="small muted" style="text-transform:none;letter-spacing:0;font-weight:400">${F.esc(d.profile.name)}</div></th>`).join("")}</tr></thead>

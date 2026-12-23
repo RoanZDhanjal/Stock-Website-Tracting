@@ -7,17 +7,24 @@
   const FACTOR_NAMES = { value: "Value", growth: "Growth", profitability: "Profitability", momentum: "Momentum", revisions: "Revisions", safety: "Safety" };
 
   // ---------- data ----------
+  const KEEP = 30 * 60e3;     // a tab left open looks for a newer build after this long
   async function load(path) {
-    if (!cache[path]) {
-      cache[path] = fetch(path, { cache: "no-cache" }).then((r) => {
-        if (!r.ok) throw Object.assign(new Error(`${path}: HTTP ${r.status}`), { status: r.status });
-        return r.json();
-      });
-      cache[path].catch(() => { delete cache[path]; });   // a failed download is tried again next time
-    }
-    return cache[path];
+    const had = cache[path];
+    if (had && Date.now() - had.at < KEEP) return had.data;
+    const now = { at: Date.now() };
+    now.data = fetch(path, { cache: "no-cache" }).then((r) => {
+      if (!r.ok) throw Object.assign(new Error(`${path}: HTTP ${r.status}`), { status: r.status });
+      return r.json();
+    }).catch((err) => {
+      if (had) return had.data;                             // keep showing what was there
+      if (cache[path] === now) delete cache[path];          // a failed download is tried again next time
+      throw err;
+    });
+    cache[path] = now;
+    return now.data;
   }
-  const summary = () => load("data/summary.json");
+  /** The day's build with the latest prices laid over it (live.js). */
+  const summary = async () => Live.overlay(await load("data/summary.json"));
 
   /** What to show when a page's data didn't arrive, with a way to try again. */
   function failed(what) {
@@ -79,10 +86,11 @@
   // ---------- search ----------
   const searchList = (s) => [...s.stocks, ...(s.extra || []).filter((e) => !e.ended).map((e) => ({ ticker: e.ticker, company: e.name, category: "Prices only", extra: true }))];
   window.Search.init(() => summary().then(searchList));
-  summary().then((s) => {
+  const footer = () => summary().then((s) => {
     document.getElementById("footer-meta").textContent =
-      `Prices from the market close on ${F.date(s.as_of)}, updated every weekday evening. Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
+      `${Live.stamp(s)}. Prices update about every 15 to 45 minutes while the market is open; grades and signals update every weekday evening${s.price_day > s.as_of ? ` (now from the ${F.date(s.as_of, true)} close)` : ""}. Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
   }).catch(() => {});
+  footer();
 
   // ---------- phone menu: the "More" button in the bottom tab bar ----------
   const moreBtn = document.getElementById("more-btn"), moreMenu = document.getElementById("more-menu");
@@ -174,6 +182,7 @@
   }
 
   // ---------- pages ----------
+  let heatRange = "change_1d";     // kept while the page redraws with newer prices
   /** The market page: everything the old front page showed, one click from Home. */
   async function market() {
     setNav("market");
@@ -192,15 +201,15 @@
     const li = (r, right) => `<li><span>${starBtn(r.ticker)} ${link(r.ticker)} <span class="co small">${F.esc(r.company)}</span></span><span>${right}</span></li>`;
 
     app.innerHTML = `
-      <h1>${F.dayName(s.as_of) === "today" ? "Today's market" : `The market on ${F.date(s.as_of, true)}`}</h1>
-      <p class="muted">Prices from the market close on ${F.date(s.as_of)}. ${up} of ${stocks.length} stocks on the list rose. Sparklines show the last 3 months.</p>
+      <h1>${F.dayName(s.price_day) === "today" ? "Today's market" : `The market on ${F.date(s.price_day, true)}`}</h1>
+      <p class="muted">${Live.stamp(s)}. ${up} of ${stocks.length} stocks on the list ${s.price_at ? "are up" : "rose"}. Sparklines show the last 3 months. ${Live.basis(s)}</p>
 
       <div class="grid cols-4">
         ${s.benchmarks.map((b) => `
           <div class="card tile">
             <span class="label">${F.esc(b.name)} <span class="muted">(${b.ticker})</span></span>
             <div class="bench"><div><div class="value">${F.money(b.price)}</div>
-              <div class="delta">${F.delta(b.change_1d, 2)} ${F.onDay(s.as_of)} · ${F.pct(b.change_ytd)} YTD</div></div>
+              <div class="delta">${F.delta(b.change_1d, 2)} ${F.onDay(s.price_day)} · ${F.pct(b.change_ytd)} YTD</div></div>
               ${Charts.sparkline(b.spark)}</div>
           </div>`).join("")}
       </div>
@@ -214,7 +223,7 @@
       </div>
 
       <div class="card" style="margin-top:16px">
-        <h2>Biggest moves ${F.onDay(s.as_of)}</h2>
+        <h2>Biggest moves ${F.onDay(s.price_day)}</h2>
         <div class="grid cols-2" style="gap:24px">
           <div><p class="card-sub">Up</p><ul class="mini-list">${gainers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul></div>
           <div><p class="card-sub">Down</p><ul class="mini-list">${losers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul></div>
@@ -225,7 +234,7 @@
       <div class="card" style="margin-top:16px">
         <div class="chart-controls"><h2 style="margin:0">Heat map by sector</h2>
           <div class="seg" id="heat-range">${[["change_1d", "1 day"], ["change_5d", "1 week"], ["change_1m", "1 month"], ["change_ytd", "YTD"]]
-            .map(([k, l], i) => `<button data-k="${k}" class="${i === 0 ? "on" : ""}">${l}</button>`).join("")}</div></div>
+            .map(([k, l]) => `<button data-k="${k}" class="${k === heatRange ? "on" : ""}">${l}</button>`).join("")}</div></div>
         <div class="heat-scale" id="heat-scale"></div>
         <div class="heat" id="heat" style="margin-top:10px"></div>
       </div>
@@ -259,11 +268,12 @@
       document.getElementById("heat-scale").innerHTML =
         `<span class="num">${F.pct(-lim, 0)} or less</span><span class="ramp" style="background:linear-gradient(90deg,${lo},${mid},${hi})"></span><span class="num">${F.pct(lim, 0)} or more</span><span>· tiles sorted by company size</span>`;
     };
-    drawHeat("change_1d");
+    drawHeat(heatRange);
     document.getElementById("heat-range").addEventListener("click", (e) => {
       const b = e.target.closest("button"); if (!b) return;
       document.querySelectorAll("#heat-range button").forEach((x) => x.classList.toggle("on", x === b));
-      drawHeat(b.dataset.k);
+      heatRange = b.dataset.k;
+      drawHeat(heatRange);
     });
   }
 
@@ -339,7 +349,7 @@
     const best = stocks.filter((r) => F.ok(r.quant) && F.ok(r.risk_score) && Galaxy.corner(r) === 0).length;
 
     const parts = {
-      mine: () => myStocks(seen, mine, s.as_of),
+      mine: () => myStocks(seen, mine, s.price_day),
       picks: () => `<section class="card" aria-labelledby="risk-h">
             <h2 id="risk-h">Best rated for the risk you can take</h2>
             <div class="risk-pick" role="group" aria-labelledby="risk-h">
@@ -357,11 +367,11 @@
             </div>
           </section>`,
       today: () => `<aside class="card home-today" aria-labelledby="today-h">
-          <h2 id="today-h">${F.dayName(s.as_of) === "today" ? "Today" : "Last market day"}</h2>
-          <p class="card-sub">Market close on ${F.date(s.as_of)}</p>
+          <h2 id="today-h">${F.dayName(s.price_day) === "today" ? "Today" : "Last market day"}</h2>
+          <p class="card-sub">${Live.stamp(s)}</p>
           ${s.benchmarks.slice(0, 2).map((b) => `<div class="today-row"><span>${F.esc(b.name)}</span><span>${F.delta(b.change_1d, 2)}</span></div>`).join("")}
-          <div class="today-row"><span>Stocks on the list that rose</span><span class="num">${up} of ${stocks.length}</span></div>
-          <div class="today-row"><span>Timing signals that changed</span><span class="num">${sigs}</span></div>
+          <div class="today-row"><span>Stocks on the list ${s.price_at ? "that are up" : "that rose"}</span><span class="num">${up} of ${stocks.length}</span></div>
+          <div class="today-row"><span>Timing signals that changed${s.price_day > s.as_of ? ` on ${F.date(s.as_of, true)}` : ""}</span><span class="num">${sigs}</span></div>
           ${moves.length ? `<div class="today-row"><span>Biggest gain</span><span>${link(moves[0].ticker)} ${F.delta(moves[0].change_1d)}</span></div>
             <div class="today-row"><span>Biggest drop</span><span>${link(moves[moves.length - 1].ticker)} ${F.delta(moves[moves.length - 1].change_1d)}</span></div>` : ""}
           <p style="margin-top:12px"><a class="btn" href="#/market">See the whole market</a></p>
@@ -473,7 +483,7 @@
       <details class="card gx-table">
         <summary>Every stock as a table</summary>
         <div class="table-wrap"><table>
-          <thead><tr><th>Stock</th><th>Group</th><th>Corner</th><th class="r">${cap(F.dayName(s.as_of))}</th><th class="r">Risk</th><th class="r">Quant</th><th class="r">Revenue growth</th><th class="r">Company size</th></tr></thead>
+          <thead><tr><th>Stock</th><th>Group</th><th>Corner</th><th class="r">${cap(F.dayName(s.price_day))}</th><th class="r">Risk</th><th class="r">Quant</th><th class="r">Revenue growth</th><th class="r">Company size</th></tr></thead>
           <tbody>${[...pts].sort((a, b) => b.r.quant - a.r.quant).map((p) => `<tr><td>${link(p.r.ticker)} <span class="co">${F.esc(p.r.company)}</span></td>
             <td class="small">${F.esc(Galaxy.GROUPS[p.group][0])}</td><td class="small">${Galaxy.CORNERS[Galaxy.corner(p.r)][0]}</td><td class="r">${F.delta(p.r.change_1d)}</td>
             <td class="r">${F.risk(p.r.risk_level, p.r.risk_score)}</td>
@@ -486,7 +496,7 @@
     const stage = document.getElementById("gx-stage"), tip = document.getElementById("gx-tip"), sub = document.getElementById("gx-sub");
     const showTip = (p, at) => {
       if (!p || !at) { tip.hidden = true; return; }
-      tip.innerHTML = gxTip(p, s.as_of); tip.hidden = false;
+      tip.innerHTML = gxTip(p, s.price_day); tip.hidden = false;
       const w = stage.clientWidth, x = Math.min(Math.max(at.x + 14, 8), w - tip.offsetWidth - 8);
       const y = at.y + 14 + tip.offsetHeight > stage.clientHeight ? at.y - tip.offsetHeight - 14 : at.y + 14;
       tip.style.transform = `translate(${x}px, ${Math.max(8, y)}px)`;
@@ -664,7 +674,7 @@
           <tbody></tbody></table></div>
       </div>
       <div class="compare-bar" hidden><a class="btn primary" id="cmp-go" href="#/compare">Compare selected (0)</a></div>
-      <p class="muted small" style="margin-top:10px">Tick up to 4 stocks to compare them. Tap a column name to sort, or ? for what it means. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
+      <p class="muted small" style="margin-top:10px">${Live.stamp(s)}. ${Live.basis(s)} Tick up to 4 stocks to compare them. Tap a column name to sort, or ? for what it means. Grades: V = value, G = growth, P = profitability, M = momentum, R = estimate revisions, S = safety. Projected growth is the forecast from the research list (metric varies; see each stock page).</p>`;
     for (const [id, v] of [["f-cat", state.cat], ["f-risk", state.risk], ["f-msec", state.msec], ["f-size", state.size], ["f-signal", state.signal], ["f-trend", state.trend], ["f-quant", state.minQuant]])
       document.getElementById(id).value = v;
 
@@ -774,17 +784,54 @@
         <p class="small"><a href="#/alerts?scope=all&days=20">All alerts →</a></p>` : ""}`;
   }
 
+  /** Analysts' price targets against the current price. */
+  function analystBar(f, price) {
+    const tgt = [f.analyst_target_low, f.analyst_target_mean, f.analyst_target_high, price].filter(F.ok);
+    const lo = Math.min(...tgt), hi = Math.max(...tgt);
+    const pos = (v) => ((v - lo) / (hi - lo || 1)) * 100;
+    return F.ok(f.analyst_target_mean) ? `
+      <div class="legend"><span><span class="key" style="background:var(--text)"></span>Price ${F.money(price)}</span>
+        <span><span class="key" style="background:var(--series-1)"></span>Avg target ${F.money(f.analyst_target_mean)}</span>
+        <span><span class="key" style="background:var(--text-2)"></span>Low / high target</span></div>
+      <div class="range-bar" role="img" aria-label="Analyst price targets from ${F.money(f.analyst_target_low)} to ${F.money(f.analyst_target_high)}">
+        <div class="track"></div>
+        ${F.ok(f.analyst_target_low) ? `<div class="mark" style="left:${pos(f.analyst_target_low)}%;background:var(--text-2)"></div>` : ""}
+        ${F.ok(f.analyst_target_high) ? `<div class="mark" style="left:${pos(f.analyst_target_high)}%;background:var(--text-2)"></div>` : ""}
+        <div class="mark" style="left:${pos(f.analyst_target_mean)}%;background:var(--series-1);width:4px"></div>
+        <div class="mark" style="left:${pos(price)}%;background:var(--text);width:4px"></div>
+      </div>
+      <div class="range-labels"><span>${lo === price && lo !== f.analyst_target_low ? "Price" : "Low target"} ${F.money(lo)}</span><span>${hi === price && hi !== f.analyst_target_high ? "Price" : "High target"} ${F.money(hi)}</span></div>
+      <p style="margin-top:8px">Average target implies ${F.delta(f.analyst_target_mean / price - 1, 0)} from here · ${f.analyst_count || "?"} analyst${f.analyst_count === 1 ? "" : "s"} ·
+        consensus <b>${F.esc((f.analyst_rating || "n/a").replace("_", " "))}</b></p>
+      ${f.analyst_count < 3 ? `<p class="small">With so few analysts this isn't a consensus, so it doesn't count toward the grades.</p>` : ""}
+      <p class="muted small">Analysts tend to rate more stocks "buy" than "sell", and targets are often wrong at turning points. Watch whether estimates are rising or falling.</p>`
+      : '<p class="muted">No analyst coverage reported.</p>';
+  }
+
+  /** A stock's data with the latest price in it. */
+  const stockData = async (ticker) => {
+    const [d, s] = await Promise.all([load(`data/stocks/${encodeURIComponent(ticker)}.json`), summary().catch(() => null)]);
+    return Live.stock(d, s);
+  };
+
+  function priceLine(d) {
+    const q = d.quote, when = q.live_at ? `at ${Live.time(q.live_at)} New York time` : "at the close";
+    return `<span class="price">${F.money(q.price)}</span> &nbsp;${F.delta(q.change_1d, 2)} ${F.onDay(q.live_day || q.date)}
+      <span class="muted small">${when}. ${q.live_day ? `Grades and signals use the ${F.date(q.date, true)} close. ` : ""}${d.next_earnings ? `Next earnings report ${F.date(d.next_earnings)}` : ""}</span>`;
+  }
+
   async function stock(ticker) {
     setNav("");
     let d;
-    try { d = await load(`data/stocks/${encodeURIComponent(ticker)}.json`); }
+    try { d = await stockData(ticker); }
     catch (err) {
       if (err.status !== 404) { app.innerHTML = failed(`the ${ticker} page`); return; }
       const s = await summary(), x = (s.extra || []).find((e) => e.ticker === ticker);
       app.innerHTML = x
         ? `<h1 data-title="${F.esc(x.name)} (${F.esc(ticker)})">${F.esc(x.name)} <span class="muted">${F.esc(ticker)}</span></h1>
           ${x.ended ? `<p>${F.esc(x.name)} stopped trading on ${F.date(x.ended)}, at ${F.money(x.price)}. That usually means it was bought or merged.</p><p><a class="btn" href="#/screener">See the ${s.stocks.length} researched stocks</a></p>`
-          : `<p><span class="price">${F.money(x.price)}</span> &nbsp;${F.delta(x.change_1d, 2)} ${F.onDay(s.as_of)}</p>
+          : `<p><span class="price">${F.money(x.price)}</span> &nbsp;${F.delta(x.change_1d, 2)} ${F.onDay(x.live ? s.price_day : s.as_of)}
+            <span class="muted small">${x.live && s.price_at ? `at ${Live.time(s.price_at)} New York time` : "at the close"}</span></p>
           <p>StockScope has prices for ${F.esc(x.name)} but hasn't researched it, so there are no grades, signals or risk score. You can still practice buying it.</p>
           <p><a class="btn primary" href="#/portfolio?buy=${encodeURIComponent(ticker)}">+ Paper trade</a> <a class="btn" href="#/congress?t=${encodeURIComponent(ticker)}">Congress trades in ${F.esc(ticker)}</a>
             <a class="btn" href="#/screener">See the ${s.stocks.length} researched stocks</a></p>`}`
@@ -821,27 +868,6 @@
       btNote = best === hold ? "Buy &amp; hold beat every timing strategy on return." : `"${F.esc(best.name)}" beat buy &amp; hold on return.`;
       if (safest !== hold) btNote += ` "${F.esc(safest.name)}" had the smallest worst drop (${F.pct(safest.max_drawdown, 0)} vs ${F.pct(hold.max_drawdown, 0)}).`;
     }
-
-    const tgt = [f.analyst_target_low, f.analyst_target_mean, f.analyst_target_high, price].filter(F.ok);
-    const lo = Math.min(...tgt), hi = Math.max(...tgt);
-    const pos = (v) => ((v - lo) / (hi - lo || 1)) * 100;
-    const analystBar = F.ok(f.analyst_target_mean) ? `
-      <div class="legend"><span><span class="key" style="background:var(--text)"></span>Price ${F.money(price)}</span>
-        <span><span class="key" style="background:var(--series-1)"></span>Avg target ${F.money(f.analyst_target_mean)}</span>
-        <span><span class="key" style="background:var(--text-2)"></span>Low / high target</span></div>
-      <div class="range-bar" role="img" aria-label="Analyst price targets from ${F.money(f.analyst_target_low)} to ${F.money(f.analyst_target_high)}">
-        <div class="track"></div>
-        ${F.ok(f.analyst_target_low) ? `<div class="mark" style="left:${pos(f.analyst_target_low)}%;background:var(--text-2)"></div>` : ""}
-        ${F.ok(f.analyst_target_high) ? `<div class="mark" style="left:${pos(f.analyst_target_high)}%;background:var(--text-2)"></div>` : ""}
-        <div class="mark" style="left:${pos(f.analyst_target_mean)}%;background:var(--series-1);width:4px"></div>
-        <div class="mark" style="left:${pos(price)}%;background:var(--text);width:4px"></div>
-      </div>
-      <div class="range-labels"><span>${lo === price && lo !== f.analyst_target_low ? "Price" : "Low target"} ${F.money(lo)}</span><span>${hi === price && hi !== f.analyst_target_high ? "Price" : "High target"} ${F.money(hi)}</span></div>
-      <p style="margin-top:8px">Average target implies ${F.delta(f.analyst_target_mean / price - 1, 0)} from here · ${f.analyst_count || "?"} analyst${f.analyst_count === 1 ? "" : "s"} ·
-        consensus <b>${F.esc((f.analyst_rating || "n/a").replace("_", " "))}</b></p>
-      ${f.analyst_count < 3 ? `<p class="small">With so few analysts this isn't a consensus, so it doesn't count toward the grades.</p>` : ""}
-      <p class="muted small">Analysts tend to rate more stocks "buy" than "sell", and targets are often wrong at turning points. Watch whether estimates are rising or falling.</p>`
-      : '<p class="muted">No analyst coverage reported.</p>';
 
     const ins = d.insiders;
     const insiderHtml = `<p>${ins.buys} open-market buy${ins.buys === 1 ? "" : "s"} (${F.compact(ins.buy_value)}) and ${ins.sells} sale${ins.sells === 1 ? "" : "s"} (${F.compact(ins.sell_value)}) in the last 6 months.</p>
@@ -896,8 +922,7 @@
           <h1 data-title="${F.esc(d.profile.name)} (${F.esc(d.ticker)})">${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span>
             <a class="btn" href="#/portfolio?buy=${encodeURIComponent(d.ticker)}">+ Paper trade</a>
             <a class="btn" href="#/compare?t=${encodeURIComponent(d.ticker)}">Compare</a></h1>
-          <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} ${F.onDay(q.date)}
-            <span class="muted small">at the close${d.next_earnings ? `. Next earnings report ${F.date(d.next_earnings)}` : ""}</span></div>
+          <div id="stock-price">${priceLine(d)}</div>
         </div>
         <div class="returns">
           ${[["1 month", q.change_1m], [F.term("ytd", "YTD"), q.change_ytd], ["1 year", q.change_1y], ["5 years", q.change_5y]].map(([l, v]) =>
@@ -978,7 +1003,7 @@
             [F.term("fcf", "Free cash flow"), F.compact(f.fcf), "adv"], [F.term("debt", "Debt / equity"), F.num(f.debt_to_equity, 2)], [F.term("current", "Current ratio"), F.num(f.current_ratio, 2), "adv"], ["Dividend yield", F.pct(f.dividend_yield, 2, false)],
             ["52-wk range", `${F.money(f.fifty_two_week_low)} – ${F.money(f.fifty_two_week_high)}`], [F.term("beta", "Beta"), F.num(rk.values.beta, 2), "adv"]])}
         </div>
-        <div class="card"><h2>Analyst price targets ${F.tip("target")}</h2>${analystBar}${estimatesHtml}${shortHtml}</div>
+        <div class="card"><h2>Analyst price targets ${F.tip("target")}</h2><div id="stock-targets">${analystBar(f, price)}</div>${estimatesHtml}${shortHtml}</div>
       </div>
 
       <div class="grid cols-2" style="margin-top:16px">
@@ -1368,7 +1393,7 @@
   }
 
   // helpers shared with portfolio.js
-  window.SS = { load, summary, link, starBtn, failed };
+  window.SS = { load, summary, stockData, link, starBtn, failed };
 
   /** Tables that scroll sideways (mostly on phones) need to be reachable with the keyboard to scroll them. */
   /** Long tables (on Method, Learn and About too) scroll inside their own box instead of widening the page. */
@@ -1390,6 +1415,7 @@
   }
 
   // ---------- router ----------
+  let redrawing = false;
   async function route() {
     const hash = location.hash.replace(/^#\/?/, "");
     const [path, query] = hash.split("?");
@@ -1425,13 +1451,41 @@
       document.title = parts[0] && parts[0] !== "home" && h1 ? `${(h1.dataset.title || h1.textContent).trim()} · StockScope` : "StockScope - growth stock research";
       window.Alerts.badge();    // watchlist or portfolio may have changed
       const ae = document.activeElement;   // a page picked from a menu: focus its heading, not <body> or a closed menu
-      if (h1 && (ae === document.body || !ae.offsetParent || ae.closest(".nav-more-menu, .more-menu, .nav"))) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
+      if (h1 && !redrawing && (ae === document.body || !ae.offsetParent || ae.closest(".nav-more-menu, .more-menu, .nav"))) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
     } catch (err) {
       console.error(err);
       app.innerHTML = failed("this page");
     }
   }
   window.addEventListener("hashchange", route);
+
+  // ---------- newer prices while a page is open ----------
+  /** Redraws the open page with the newest prices, in place. Returns false if someone is in the middle of using it. */
+  async function redraw() {
+    const [page, ticker] = location.hash.replace(/^#\/?/, "").split("?")[0].split("/");
+    footer();
+    if (page === "stock") {
+      const box = document.getElementById("stock-price");
+      if (!box) return true;
+      const d = await stockData(decodeURIComponent(ticker).toUpperCase());
+      if (!box.isConnected) return true;
+      box.innerHTML = priceLine(d);
+      document.getElementById("stock-targets").innerHTML = analystBar(d.fundamentals, d.quote.price);
+      return true;
+    }
+    if (!["", "home", "market", "portfolio"].includes(page)) return true;    // the rest show the newest prices when opened
+    const on = document.activeElement, typed = [...app.querySelectorAll("input, textarea")].some((x) => (x.type === "checkbox" ? x.checked !== x.defaultChecked : x.value !== x.defaultValue));
+    if (typed || app.querySelector("details[open]") || document.querySelector(".term-pop") || (app.contains(on) && !/^H1$/.test(on.tagName))) return false;
+    const y = window.scrollY;
+    window.__afterRoute = () => window.scrollTo(0, y);
+    redrawing = true;
+    try { await route(); } finally { redrawing = false; }
+    return true;
+  }
+  let owed = false;       // newer prices are here, but the page was in use
+  const newPrices = async () => { owed = !(await redraw().catch(() => true)); };
+  Live.watch(newPrices);
+  setInterval(() => { if (owed && !document.hidden) newPrices(); }, 15e3);
   // a chosen start page applies when the site is opened at its main address (no #/... in it)
   if (!location.hash && Prefs.startPage()) history.replaceState(null, "", "#/" + Prefs.startPage());
   let resizeTimer;
