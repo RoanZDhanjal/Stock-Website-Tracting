@@ -39,7 +39,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -58,8 +58,8 @@ SEC_TICKERS = "https://www.sec.gov/files/company_tickers.json"
 
 WINDOW_DAYS = 365        # filings from the last year
 # Members whose scanned forms can't be read reliably: their filings are linked, and no trades are shown.
-HELD = {"M001157"}       # Michael McCaul: a grid with fewer columns than the one read_scan knows
-PARSER = 3               # bump to read every cached filing again after a parser change
+HELD: set[str] = set()    # none now
+PARSER = 4               # bump to read every cached filing again after a parser change
 # Members whose trades get their own section on the page.
 FEATURED = {
     "P000197": "Trades are her husband Paul Pelosi's.",
@@ -73,6 +73,7 @@ HOUSE_KIND = {"ST": "stock", "OP": "option", "EF": "fund", "MF": "fund", "GS": "
 # The amount bands of the disclosure forms, in order.
 BANDS = [(1001, 15000), (15001, 50000), (50001, 100000), (100001, 250000), (250001, 500000),
          (500001, 1000000), (1000001, 5000000), (5000001, 25000000), (25000001, 50000000), (50000001, None)]
+SCAN_BANDS = BANDS + [(1000001, None)]      # paper forms add "over $1,000,000" for a spouse's or child's asset
 
 
 # ---------- network ----------
@@ -230,32 +231,96 @@ def _runs(mask, gap: int):
     return out
 
 
-def _mark(cell) -> int:
+def _mark(cell, least: int = 8) -> int:
     """Ink of an "x" in a checkbox cell, or 0.
 
     Bits of the grid lines are left out first (rows or columns mostly inked). What's left counts
     only if it looks like a hand-sized x: thin strokes (at most 12 pixels of ink a row) over at least
-    8 rows and 8 columns. Dashes left over from a skewed line are wide and flat, so they don't count."""
+    `least` rows and columns. Dashes left over from a skewed line are wide and flat, so they don't count."""
     import numpy as np
     if cell.size == 0:
         return 0
     cell = cell[np.ix_(cell.mean(1) < 0.5, cell.mean(0) < 0.5)]
     per_row = cell.sum(1)
     thin = (per_row >= 1) & (per_row <= 12)
-    if thin.sum() < 8:
+    if thin.sum() < least:
         return 0
     strokes = cell[thin]
-    if (strokes.sum(0) > 0).sum() < 8:
+    if (strokes.sum(0) > 0).sum() < least:
         return 0
     return int(strokes.sum())
 
 
-def grid_rows(ink) -> list[dict]:
-    """Rows of the 20-column transaction grid on one page image (True = ink).
+# Where things are on the two printed forms: which columns hold the type boxes, the partial-sale box,
+# the two dates and the first of eleven amount boxes (ten bands, then "spouse/child, over $1M").
+GRID = {"kinds": {2: "buy", 3: "sell", 4: "exchange"}, "partial": 6, "dates": (7, 8), "amounts": 9, "margin": 7}
+FORM = {"kinds": {2: "buy", 3: "sell", 4: "exchange"}, "partial": None, "dates": (5, 6), "amounts": 7, "margin": 4}
+# The 19 column lines of FORM, as fractions of the table's width (every page prints them the same way).
+FORM_LINES = (0, .0629, .5147, .5388, .5608, .5881, .6771, .7526, .7746, .7977, .8197, .8428, .8648, .8878,
+              .9099, .9329, .9549, .9780, 1)
 
-    Returns [{top, bottom, cols: [21 x positions], marks: {col: ink count}}] for each data row, or
-    [] when the page isn't this layout. Column order: owner, asset, purchase, sale, exchange,
-    capital gains, partial, date, date notified, ten amount bands, spouse/child over $1M."""
+
+def form_rows(ink) -> list[dict]:
+    """Rows of the typed 18-column form (Michael McCaul's), or [] when the page isn't one.
+
+    Its printed table never varies, so the known column lines are slid and stretched until they land on
+    the page's own. They must all land: other forms match a third of them at best."""
+    import numpy as np
+    H, W = ink.shape
+    dark = np.where(ink[:, int(W * .1):int(W * .9)].mean(1) > 0.5)[0]
+    if len(dark) < 5:
+        return []
+    tall = [i for i, d in enumerate(np.diff(dark)) if d > 200]     # the column headings
+    if not tall:
+        return []
+    top, bottom = int(dark[tall[-1] + 1]), int(dark[-1])
+    if bottom - top < 30:
+        return []
+    wide = ink.copy()
+    wide[:, 1:] |= ink[:, :-1]
+    wide[:, :-1] |= ink[:, 1:]
+    profile = wide[top:bottom].mean(0)
+    near = profile.copy()
+    for k in range(1, 5):
+        near[k:] = np.maximum(near[k:], profile[:-k])
+        near[:-k] = np.maximum(near[:-k], profile[k:])
+    at = np.array(FORM_LINES)
+    best, where = 0.0, None
+    for x0 in range(0, int(W * .1), 2):
+        for width in range(int(W * .86), min(int(W * .98), W - 1 - x0), 3):
+            pos = (x0 + at * width).astype(int)
+            fit = float(near[pos].min())
+            if fit > best:
+                best, where = fit, pos
+    if best < 0.75:
+        return []
+    cols = [int(max(0, x - 5) + np.argmax(profile[max(0, x - 5):x + 6])) for x in where]
+    lines = [(a + b) // 2 for a, b in _runs(ink[top - 3:bottom + 4, cols[1]:cols[-1]].mean(1) > 0.5, 4)]
+    lines = [top - 3 + y for y in lines]
+    gaps = [b - a for a, b in zip(lines, lines[1:]) if 24 <= b - a <= 60]
+    if not gaps:
+        return []
+    pitch = float(np.median(gaps))
+    rows = []
+    for a, b in zip(lines, lines[1:]):
+        n = max(1, round((b - a) / pitch))      # a line the scan lost leaves a double-height row
+        for i in range(n):
+            y0, y1 = int(a + (b - a) * i / n), int(a + (b - a) * (i + 1) / n)
+            if y1 - y0 < 0.6 * pitch:
+                continue
+            marks = {}
+            for k in [*FORM["kinds"], *range(FORM["amounts"], FORM["amounts"] + 11)]:
+                n_ink = _mark(ink[y0 + 3:y1 - 2, cols[k] + 4:cols[k + 1] - 3])
+                if n_ink > 25:
+                    marks[k] = n_ink
+            rows.append({"top": y0, "bottom": y1, "cols": cols, "marks": marks, "layout": FORM})
+    return rows
+
+
+def grid_cols(ink) -> list[int] | None:
+    """The 21 column lines of the 20-column transaction grid (Ro Khanna's) on one page image (True = ink),
+    or None when they can't be made out. Column order: owner, asset, purchase, sale, exchange, capital
+    gains, partial, date, date notified, ten amount bands, spouse/child over $1M."""
     import numpy as np
     H, W = ink.shape
     x0, x1 = int(W * 0.06), int(W * 0.95)
@@ -308,39 +373,153 @@ def grid_rows(ink) -> list[dict]:
         if len(full) < 2:
             return []
         cols = [int(np.median(c)) for c in zip(*full)]
-    rows = []
-    for a, b in bands:
-        c = cols
-        if ink[a + 4:b - 3, c[2]:c[-1]].mean() > 0.5:
-            continue                  # filled band
-        marks, inked = {}, 0
-        for k in list(range(2, 7)) + list(range(9, 19)):
-            cell = ink[a + 3:b - 2, c[k] + 6:c[k + 1] - 5]
-            n = _mark(cell)
-            if n > 35:
-                marks[k] = n
-            if k >= 9 and cell.size and int(cell[np.ix_(cell.mean(1) < 0.5, cell.mean(0) < 0.5)].sum()) > 35:
-                inked += 1
-        rows.append({"top": a, "bottom": b, "cols": c, "marks": marks, "inked": inked})
-    # The column headings ("$1,001 - $15,000" ...) read as marks in every amount column: that row
-    # and the heading rows above it aren't transactions.
-    heads = [i for i, r in enumerate(rows) if r["inked"] >= 3]
-    return rows[heads[-1] + 1:] if heads else rows
+    return cols
 
 
-def _ocr_cells(ink, rows: list[dict], spans: tuple, digits: bool = False) -> list[list[str]]:
+# The same lines as fractions of the way from the asset column's right edge (0) to the table's (1): the
+# two ends of the black heading band. Used for a filing when none of its pages show their lines clearly.
+GRID_LINES = (-.288, -.2372, 0, .0414, .0664, .1103, .1543, .2092, .2861, .3622, .4106, .4594, .5013, .5422, .5833,
+              .6313, .6778, .7317, .8316, .8842, 1)
+
+
+def black_bands(ink) -> list[tuple[int, int, int, int]]:
+    """(left, right, top, bottom) of each black heading band across the grid."""
+    H, W = ink.shape
+    out = []
+    for a, b in _runs(ink[:, int(W * .45):int(W * .9)].mean(1) > 0.93, 2):
+        if b - a >= 14:
+            x = max(_runs(ink[a + 3:b - 2].mean(0) > 0.8, 12), key=lambda r: r[1] - r[0], default=None)
+            if x:
+                out.append((x[0], x[1], a, b))
+    return out
+
+
+def grid_rows(ink, cols: list[int], bands: list[tuple] = ()) -> list[dict]:
+    """The grid's transactions, found by their printed dates: [{top, bottom, cols, marks: {col: ink}, layout}].
+
+    The lines between rows are often too faint to scan, but every transaction has its two dates on its
+    last line of text, so each row runs from below the one before (or a black band) to its own dates."""
+    import numpy as np
+    c = cols
+    dates = _unruled(ink[:, c[7] + 6:c[9] - 5], 40)
+    mid = c[8] - c[7] - 6
+    dates[:, max(0, mid - 4):mid + 5] = False      # the line between the two dates
+    lines = [(a, b) for a, b in _runs(dates.sum(1) >= 6, 3) if 11 <= b - a <= 34]
+    # the column headings ("$1,001 - $15,000", "MM/DD/YY") have ink in every amount box; trades start below them
+    def boxes(a, b):
+        n = 0
+        for k in range(9, 19):      # words and figures only: an x has far less ink, and line fragments are long
+            box = _unruled(ink[max(0, b - 45):b + 3, c[k] + 6:c[k + 1] - 5], 14)
+            n += box.size > 0 and int(box[:, box.mean(0) < 0.5].sum()) > 110
+        return n
+    heads = [b for a, b in lines if boxes(a, b) >= 4]
+    lines = [(a, b) for a, b in lines if not heads or a > heads[-1]]
+    gaps = [y1[1] - y0[1] for y0, y1 in zip(lines, lines[1:])]
+    pitch = int(np.median(gaps)) if gaps else 56
+    rows, above = [], 0
+    for a, b in lines:
+        start = max([b - max(pitch, 45), above, *(y1 for *_, y1 in bands if y1 <= a)])
+        top, bottom = int(start) + 6, min(int(b) + 6, ink.shape[0])
+        above = b
+        marks = {}
+        for k in range(2, 20):
+            if k not in (5, 7, 8):
+                n = _mark(ink[top:bottom, c[k] + 6:c[k + 1] - 5])
+                if n > 35:
+                    marks[k] = n
+        for group in ((2, 3, 4), range(9, 20)):       # a small faint x, if just one box could hold it
+            if not any(k in marks for k in group):
+                y0, y1 = int(a) - 6, int(b) + 5       # marks sit on the same line as the dates
+                faint = {k: _mark(ink[max(0, y0):y1, c[k] + 6:c[k + 1] - 5], 6) for k in group}
+                faint = {k: n for k, n in faint.items() if n >= 18}
+                if len(faint) == 1:
+                    marks |= faint
+        rows.append({"top": top - 4, "bottom": bottom + 2, "cols": c, "marks": marks, "layout": GRID,
+                     "date_y": (int(a) - 5, int(b) + 5)})
+    return rows
+
+
+def _complete(rows: list[dict]) -> int:
+    """How many rows have both a type box and an amount box marked, as every transaction must."""
+    f = rows[0]["layout"] if rows else GRID
+    return sum(any(k in r["marks"] for k in f["kinds"]) and any(k >= f["amounts"] for k in r["marks"]) for r in rows)
+
+
+def find_rows(pages: list) -> list[list[dict]]:
+    """The transaction rows on each page of one filing ([] for a page that isn't a form we know).
+
+    A grid page whose lines are too faint takes its columns from the filing's clearer pages, stretched
+    between the ends of its own black band. Of the possible fits, the one with most complete rows wins."""
+    import numpy as np
+    found = [form_rows(p) for p in pages]
+    if any(found):
+        return found
+    seen = [grid_cols(p) for p in pages]
+    clear = [[(x - c[2]) / (c[-1] - c[2]) for x in c] for c in seen if c]
+    shapes = [GRID_LINES] + ([np.median(clear, axis=0)] if clear else [])
+    ends = [(c[2], c[-1]) for c in seen if c]
+    out = []
+    for page, own in zip(pages, seen):
+        bands = black_bands(page)
+        spans = [(x0, x1) for x0, x1, *_ in bands[:1]] or ([tuple(np.median(ends, axis=0))] if ends and own else [])
+        tries = ([own] if own else []) + [[int(round(x0 + f * (x1 - x0))) for f in shape] for x0, x1 in spans for shape in shapes]
+        tries = [grid_rows(page, c, bands) for c in tries if c[0] >= 0 and c[-1] < page.shape[1]]
+        best = max(tries, key=_complete, default=[])
+        out.append(best if _complete(best) else [])
+    return out
+
+
+def _unruled(cell, longest: int):
+    """The cell without leftover bits of the ruled lines: horizontal strokes longer than any letter's."""
+    import numpy as np
+    n = longest
+    if cell.shape[1] < n:
+        return cell.copy()
+    total = np.cumsum(np.pad(cell, ((0, 0), (1, 0))), 1, dtype=np.int32)
+    starts = total[:, n:] - total[:, :-n] == n          # a stroke of n pixels starts here
+    total = np.cumsum(np.pad(starts, ((0, 0), (n, n - 1))), 1, dtype=np.int32)
+    return cell & ~(total[:, n:] - np.pad(total, ((0, 0), (1, 0)))[:, 1:-n] > 0)
+
+
+def _inside(ink, x: int, top: int, bottom: int, step: int) -> int:
+    """The first column clear of the ruled line near x, going right (step 1) or left (-1). The line is faint
+    and broken, and the text all but touches it, so it is looked for over a stretch of the page."""
+    import numpy as np
+    x0 = max(0, x - 9)
+    strip = ink[max(0, top - 130):bottom + 130, x0:x + 10].mean(0)
+    line = np.where(strip >= max(0.25, 0.6 * strip.max()))[0]
+    if not len(line) or line[-1] - line[0] > 7:
+        return x + 4 * step
+    return x0 + (int(line[-1]) + 2 if step > 0 else int(line[0]) - 1)
+
+
+def _words(ink, top: int, bottom: int, left: int, right: int):
+    """The text of one cell, without the table's own lines, the edges of the rows above and below, or specks
+    (full stops among them: company names read better without)."""
+    from .scan_dates import blobs
+    x0, x1 = _inside(ink, left, top, bottom, 1), _inside(ink, right, top, bottom, -1)
+    cell = _unruled(_unruled(ink[max(0, top):bottom, x0:x1], 45).T, 22).T
+    for a, b, y0, y1, mask in blobs(cell):
+        if y1 - y0 <= 7 or (y1 - y0 < 11 and (y0 == 0 or y1 == len(cell))):
+            cell[y0:y1, a:b] &= ~mask
+    return cell
+
+
+def _ocr_cells(ink, rows: list[dict], spans: tuple, digits: str = "", scale: int = 2) -> list[list[str]]:
     """OCR the cells between the given column pairs of every row, in one tesseract call.
 
-    The cells are cut out (leaving the grid lines behind), stacked on a clean canvas and doubled
-    in size, which reads far better than the whole page does."""
+    The cells are cut out (leaving the grid lines behind), stacked on a clean canvas and enlarged, which
+    reads far better than the whole page does. `digits` limits what can be read."""
     import numpy as np
     from PIL import Image
-    M = 7
+    M = rows[0].get("layout", GRID)["margin"] if rows else 7
     pieces = []
     for r in rows:
         a, b, c = r["top"], r["bottom"], r["cols"]
-        # dates sit hard against the right-hand line, so stop just short of it
-        pieces.append([ink[a + M:b - M + 3, c[i] + M:c[j] - (3 if digits else M - 2)] for i, j in spans])
+        if digits:      # dates sit hard against the right-hand line, so stop just short of it
+            pieces.append([_unruled(ink[a + M:b - M + 3, c[i] + M:c[j] - 3], int(0.8 * (b - a))) for i, j in spans])
+        else:
+            pieces.append([_words(ink, a, b, c[i], c[j]) for i, j in spans])
     if not pieces:
         return []
     n = len(spans)
@@ -353,8 +532,8 @@ def _ocr_cells(ink, rows: list[dict], spans: tuple, digits: bool = False) -> lis
             h, w = p[k].shape
             canvas[15 + i * rowh:15 + i * rowh + h, starts[k]:starts[k] + w] = p[k]
     img = Image.fromarray(((~canvas) * 255).astype("uint8"))
-    img = img.resize((img.width * 2, img.height * 2), Image.LANCZOS)
-    args = ["--psm", "6"] + (["-c", "tessedit_char_whitelist=0123456789/"] if digits else [])
+    img = img.resize((img.width * scale, img.height * scale), Image.LANCZOS)
+    args = ["--psm", "6"] + (["-c", f"tessedit_char_whitelist={digits}"] if digits else [])
     with tempfile.TemporaryDirectory() as td:
         png = Path(td) / "cells.png"
         img.save(png)
@@ -365,8 +544,8 @@ def _ocr_cells(ink, rows: list[dict], spans: tuple, digits: bool = False) -> lis
         text = (w.get("text") or "").strip()
         if not text:
             continue
-        cy = (int(w["top"]) + int(w["height"]) // 2) // 2
-        cx = (int(w["left"]) + int(w["width"]) // 2) // 2
+        cy = (int(w["top"]) + int(w["height"]) // 2) // scale
+        cx = (int(w["left"]) + int(w["width"]) // 2) // scale
         i = min(len(pieces) - 1, max(0, (cy - 15) // rowh))
         k = max(j for j in range(n) if cx >= starts[j] - 30) if cx >= starts[0] - 30 else 0
         order = (int(w["block_num"]), int(w["par_num"]), int(w["line_num"]), int(w["word_num"]))
@@ -376,7 +555,7 @@ def _ocr_cells(ink, rows: list[dict], spans: tuple, digits: bool = False) -> lis
 
 def _ocr_date(s: str, filed: date) -> str | None:
     s = s.replace("O", "0").replace("o", "0").replace(" ", "")
-    m = re.search(r"(\d{1,2})/(\d{1,2})/(20\d\d|\d\d)", s) or re.fullmatch(r"(\d{2})1?(\d{2})1?(\d{2})", s)
+    m = re.search(r"(\d{1,2})[/-](\d{1,2})[/-](20\d\d|\d\d)", s) or re.fullmatch(r"(\d{2})1?(\d{2})1?(\d{2})", s)
     if not m:
         return None
     mo, d, y = int(m[1]), int(m[2]), int(m[3][-2:]) + 2000
@@ -405,50 +584,146 @@ def _ocr_owner(s: str) -> str | None:
     return None
 
 
-def read_scan(pdf: Path, filed: date) -> list[dict] | None:
-    """Transactions from a scanned PTR in the grid layout, or None if no page has that layout."""
+def _owner(cell, text: str) -> str | None:
+    """Whose trade it is, from the shapes of the two letters: D and P have a straight left side (and C, nearly),
+    S, J and T don't. Text recognition garbles so short a word, so `text`, its reading, only settles doubts."""
+    from .scan_dates import blobs
+    two = sorted((b for b in blobs(cell) if b[3] - b[2] >= 11 and 5 <= b[1] - b[0] <= 20), key=lambda b: b[0])
+    if len(two) != 2 or two[1][0] - two[0][1] > 8:
+        return _ocr_owner(text)
+    runs = lambda col: max((len(r) for r in "".join("x" if v else " " for v in col).split()), default=0)
+    straight = tuple(max(runs(mask[:, k]) for k in range(4)) >= 0.8 * len(mask) for *_, mask in two)
+    if straight == (True, True):        # DC, or an SP whose S is smudged
+        return "spouse" if _ocr_owner(text) == "spouse" else "child"
+    return {(True, False): "child", (False, True): "spouse", (False, False): "joint"}[straight]
+
+
+def _landscape(img):
+    return img.rotate(90, expand=True) if img.height > img.width * 1.1 else img
+
+
+def scan_page(ink, rows: list[dict], filed: date) -> list[dict]:
+    """The transactions in the rows found on one scanned page."""
+    form = rows[0]["layout"]
+    d1, d2 = form["dates"]
+    chars = "0123456789/" if form is GRID else "0123456789/-"
+    first = form["amounts"]
+    trades: list[dict] = []
+    last_owner = "self"
+    texts = _ocr_cells(ink, rows, ((0, 1), (1, 2)))
+    dates = _read_dates(ink, rows, (d1, d2), chars, filed)
+    for r, (owner, asset), (when, notified) in zip(rows, texts, dates):
+        cell = _words(ink, r["top"], r["bottom"], r["cols"][0], r["cols"][1])
+        owner = _owner(cell, owner) or last_owner     # rows in a section share an owner
+        last_owner = owner
+        asset = re.sub(r"\s+", " ", asset.replace("|", " ")).strip(" _-—.;:'\"")
+        mk = r["marks"]
+        if len(asset) < 3 or not mk or not (when or notified):
+            continue
+        kinds = {k: mk[k] for k in form["kinds"] if k in mk}
+        typ = form["kinds"][max(kinds, key=kinds.get)] if kinds else None
+        if typ == "sell" and form["partial"] in mk:
+            typ = "sell_part"
+        bands = {k: mk[k] for k in range(first, first + 11) if k in mk}
+        lo, hi = SCAN_BANDS[max(bands, key=bands.get) - first] if bands else (None, None)
+        trades.append({"owner": owner, "asset": asset, "type": typ, "date": when, "notified": notified,
+                       "lo": lo, "hi": hi, "note": "", "code": "", "ticker": None, "kind": None, "ocr": True})
+    return trades
+
+
+def _timely(when: str | None, notified: str | None, filed: date) -> bool:
+    """Trades must be reported within 45 days, and can't come after the filer was told of them."""
+    return bool(when) and not (notified and when > notified) and (filed - date.fromisoformat(when)).days <= 60
+
+
+def _read_dates(ink, rows: list[dict], cols: tuple[int, int], chars: str, filed: date) -> list[tuple]:
+    """(trade date, date notified) of each row, each None if it can't be read.
+
+    scan_dates compares the ink with every possible date. On the House's form every date is also read
+    twice as text, at two sizes, and must come out the same; a third reading, of the cell on its own,
+    settles a disagreement and checks a date that breaks the reporting rules. That reading decides
+    where the ink fits two dates equally well."""
+    from . import scan_dates
+    iso = lambda pair: tuple(d and d.isoformat() for d in pair)
+    if rows and "date_y" in rows[0]:
+        cells = [[ink[max(0, r["date_y"][0]):r["date_y"][1], r["cols"][k] + 3:r["cols"][k + 1] + 16] for k in cols] for r in rows]
+        def again(row, which):
+            got = _ocr_date(_ocr_one(ink, rows[row], cols[which], chars), filed)
+            return got and date.fromisoformat(got)
+        return [iso(pair) for pair in scan_dates.read_page(cells, filed, again)]
+    spans = tuple((c, c + 1) for c in cols)
+    reads = [[[_ocr_date(t, filed) for t in row] for row in _ocr_cells(ink, rows, spans, chars, scale)] for scale in (2, 3)]
+    out = []
+    for r, one, two in zip(rows, *reads):
+        got = []
+        for k in (1, 0):            # the date notified first: the trade date can't be later
+            notified = got[0] if got else None
+            seen = [d for d in (one[k], two[k]) if d and not (notified and d > notified)]
+            if len(seen) < 2 or seen[0] != seen[1] or not _timely(seen[0], None, filed):
+                third = _ocr_date(_ocr_one(ink, r, cols[k], chars), filed)
+                if third and not (notified and third > notified):
+                    seen.append(third)
+            agreed = next((d for d in seen if seen.count(d) >= 2), None)
+            timely = [d for d in seen if _timely(d, notified, filed)]
+            got.append(agreed or (timely[0] if len(set(timely)) == 1 else None))
+        out.append((got[1], got[0]))
+    cells = [[_words(ink, r["top"], r["bottom"], r["cols"][k], r["cols"][k + 1]) for k in cols] for r in rows]
+    shapes = scan_dates.read_page(cells, filed, lambda row, k: out[row][k] and date.fromisoformat(out[row][k]),
+                                  scan_dates.form_distances)
+    return [tuple(d or (t if scan_dates.form_distances(cell, filed) is None else None) for d, t, cell in zip(iso(pair), text, two))
+            for pair, text, two in zip(shapes, out, cells)]
+
+
+def _ocr_one(ink, row: dict, col: int, chars: str) -> str:
+    """One cell at four times its size, as a single line of text."""
+    import numpy as np
+    from PIL import Image
+    c, m = row["cols"], row["layout"]["margin"]
+    y0, y1 = row.get("date_y", (row["top"] + m, row["bottom"] - m + 3))
+    cell = _unruled(ink[max(0, y0):y1, c[col] + m:c[col + 1] - 3], int(0.8 * (row["bottom"] - row["top"])))
+    cell = np.pad(cell, 20)
+    img = Image.fromarray(((~cell) * 255).astype("uint8"))
+    img = img.resize((img.width * 4, img.height * 4), Image.LANCZOS)
+    with tempfile.TemporaryDirectory() as td:
+        img.save(Path(td) / "cell.png")
+        return subprocess.run(["tesseract", str(Path(td) / "cell.png"), "-", "--psm", "7",
+                               "-c", f"tessedit_char_whitelist={chars}"], capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "OMP_THREAD_LIMIT": "1"}).stdout.strip()
+
+
+def _looks_like_a_table(ink) -> bool:
+    """Whether a page has a ruled table on it (so skipping it would lose trades), not just a cover sheet."""
+    H, W = ink.shape
+    return len(_runs(ink[:, int(W * .1):int(W * .9)].mean(1) > 0.5, 6)) >= 8
+
+
+def read_scan(pdf: Path, filed: date) -> tuple[list[dict], int] | None:
+    """(transactions, pages with a table that couldn't be read) from a scanned PTR, or None if no page
+    is a form we know."""
     if not (shutil.which("pdfimages") and shutil.which("tesseract")):
         raise RuntimeError("needs pdfimages and tesseract")
     import numpy as np
     from PIL import Image
-    trades: list[dict] = []
-    seen_grid = False
     with tempfile.TemporaryDirectory() as td:
         subprocess.run(["pdfimages", "-png", str(pdf), str(Path(td) / "p")], check=True, timeout=300)
-        for png in sorted(Path(td).glob("p-*.png")):
-            img = Image.open(png).convert("L")
-            if img.width < 1200:
-                continue
-            if img.height > img.width * 1.1:
-                img = img.rotate(90, expand=True)   # portrait scan of a landscape form
-            ink = np.array(img) < 128
-            rows = grid_rows(ink)
-            if not rows:
-                continue
-            seen_grid = True
-            last_owner = "self"
-            texts = _ocr_cells(ink, rows, ((0, 1), (1, 2)))
-            dates = _ocr_cells(ink, rows, ((7, 8), (8, 9)), digits=True)
-            for r, (owner, asset), (d1, d2) in zip(rows, texts, dates):
-                owner = _ocr_owner(owner) or last_owner     # rows in a section share an owner
-                last_owner = owner
-                asset = re.sub(r"\s+", " ", asset.replace("|", " ")).strip(" _-—.;:'\"")
-                if len(asset) < 3 or not r["marks"]:
-                    continue
-                when, notified = _ocr_date(d1, filed), _ocr_date(d2, filed)
-                if not (when or notified) and sum(ch.islower() for ch in asset) > sum(ch.isupper() for ch in asset):
-                    continue    # a column heading ("Provide full name, not ticker symbol"): forms print names in capitals
-                mk = r["marks"]
-                kinds = {k: mk[k] for k in (2, 3, 4) if k in mk}
-                typ = {2: "buy", 3: "sell", 4: "exchange"}[max(kinds, key=kinds.get)] if kinds else None
-                if typ == "sell" and 6 in mk:
-                    typ = "sell_part"
-                bands = {k: mk[k] for k in range(9, 19) if k in mk}
-                lo, hi = BANDS[max(bands, key=bands.get) - 9] if bands else (None, None)
-                trades.append({"owner": owner, "asset": asset, "type": typ,
-                               "date": when or notified, "notified": notified, "lo": lo, "hi": hi, "note": "", "code": "",
-                               "ticker": None, "kind": None, "ocr": True})
-    return trades if seen_grid else None
+        images = [Image.open(png).convert("L") for png in sorted(Path(td).glob("p-*.png"))]
+        pages = [np.array(_landscape(img)) < 128 for img in images if img.width >= 1200]
+    found = find_rows(pages)
+    if not any(found):
+        return None
+    trades = [t for page, rows in zip(pages, found) if rows for t in scan_page(page, rows, filed)]
+    # page 1 is the House's cover form, whose table just says "see attached"
+    missed = sum(_looks_like_a_table(page) or bool(black_bands(page)) for page, rows in list(zip(pages, found))[1:] if not rows)
+    return trades, missed
+
+
+def believable(trades: list[dict]) -> bool:
+    """Whether a scan was read well enough to publish. Exchanges are rare, and every row has a type, an
+    amount and a date, so a filing that breaks those rules in bulk was misread."""
+    n = len(trades)
+    share = lambda bad: sum(map(bad, trades)) / n
+    return not n or (share(lambda t: t["type"] == "exchange") <= 0.25 and share(lambda t: not t["type"]) <= 0.15
+                     and share(lambda t: t["lo"] is None) <= 0.25 and share(lambda t: not t["date"]) <= 0.25)
 
 
 # ---------- names to tickers (for scans, whose forms give names only) ----------
@@ -459,13 +734,15 @@ _DROP = {"CMN", "CMIN", "CIMN", "CHIN", "CMM", "CRN", "CNN", "CN", "COM", "COMMO
          "SPON", "NEW", "NV", "N", "V", "SA", "AG", "SE", "DE", "DEL", "DELAWARE", "ORDINARY", "SHARES", "REIT",
          "TR", "TRUST", "INTERNATIONAL", "INTL", "&", "AND", "ACMN", "CLASSA", "CLASSB", "CLASSC",
          "UNSPONSORED", "AKTIENGESELLSCHAFT"}
-# Names the SEC list spells too differently to match.
-ALIASES = {"BUS MACH": "IBM", "B HUNT": "JBHT", "HUNT TRANS": "JBHT", "J B HUNT": "JBHT", "HUNT J B": "JBHT", "BANK OF NY MELLON": "BK",
-           "BERKSHIRE HATHAWAY": "BRK-B", "ALPHABET": "GOOGL"}
-
-
+# Names the SEC list spells too differently to match, and short ones that scans often blur (TJX as TIX).
+ALIASES = [(re.compile(p), t) for p, t in (
+    (r"\bBUS(INESS)? MACH", "IBM"), (r"\bJ ?B ?HUNT\b|\bHUNT (J B|TRANS)", "JBHT"), (r"^(THE )?BANK ?OF ?N(EW )?Y(ORK)? MELLON", "BNY"),
+    (r"^BERKSHIRE ?HATHAWAY", "BRK-B"), (r"^ALPHABET", "GOOGL"), (r"^D ?R ?HORTON", "DHI"), (r"^MARSH ?(ORD|CMN)\b", "MRSH"),
+    (r"^T[JIL1]?X ?COMPANIES", "TJX"), (r"^[S5$]{1,3} ?&C TECH", "SSNC"), (r"^P ?G ?& ?E ?CORP", "PCG"),
+    (r"^BLACKROCK FUNDING", "BLK"), (r"^F[5S] INC", "FFIV"))]
 def name_tokens(name: str) -> tuple[str, ...]:
-    words = re.split(r"[^A-Z0-9&]+", name.upper().replace(".COM", " COM").replace("PUBLIC LIMITED COMPANY", "PLC"))
+    name = re.sub(r"\bPUBLIC (LIMITED|LTD) (COMPANY|CO)\b", "PLC", name.upper().replace(".COM", " COM"))
+    words = re.split(r"[^A-Z0-9&]+", name)
     out = []
     for w in words:
         if not w or w.isdigit() or w.startswith("USD"):
@@ -478,24 +755,46 @@ def name_tokens(name: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+# Endings that say nothing about which company it is, for names whose words a scan ran together.
+_ENDING = re.compile(r"(C[MIVHR]{1,3}N|CLASS[A-C8]?|CL[A-C]|COM|COMMON|STOCK|INCORPORATED|IN[CG]|CORPORATION|CORP|COMPANY|CO|LTD|"
+                     r"LIMITED|PLC|SHS|SPON|SPONSORED|UNSPONSORED|ADR|ADS|HOLDINGS?|HLDGS|GROUP|GRP|NEW|THE|NV|ORD|LLC)$")
+
+
+def letters(name: str) -> str:
+    return re.sub(r"[^A-Z0-9&]+", "", name.upper()).replace("INTL", "INTERNATIONAL")
+
+
+def stems(name: str) -> list[str]:
+    """A name's letters with its endings taken off one at a time: "NIKECLASSBCMN", "NIKECLASSB", "NIKE"."""
+    s = re.sub(r"^[TF]HE(?=[A-Z]{5})", "", letters(re.sub(r"\s*/\s*[A-Z]{2,3}/?\s*$", "", name.upper())))
+    out = [s]
+    while (m := _ENDING.search(s)) and m.start() >= 2:
+        s = s[:m.start()]
+        out.append(s)
+    return out
+
+
 class TickerMap:
     """Company name (as a disclosure form spells it) -> ticker."""
 
     def __init__(self, rows: list[tuple[str, str]]):
         """rows: (company title, ticker), preferred listings first."""
-        self.exact: dict[tuple[str, ...], str] = {}
-        self.bag: dict[frozenset, str] = {}
-        two: dict[tuple[str, ...], set] = {}
+        self.exact: dict[tuple[str, ...], list] = {}        # words -> [(title, ticker)]
+        self.bag: dict[frozenset, list] = {}
+        self.stem: dict[str, list] = {}
+        two: dict[tuple[str, ...], dict] = {}
         for title, t in rows:
-            k = name_tokens(re.sub(r"\s*/[A-Z]{2,3}/?\s*$", "", title.upper()))   # "CORNING INC /NY"
+            k = name_tokens(re.sub(r"\s*/\s*[A-Z]{2,3}/?\s*$", "", title.upper()))   # "CORNING INC /NY"
             if not k:
                 continue
-            self.exact.setdefault(k, t)
-            self.bag.setdefault(frozenset(k), t)
+            self.exact.setdefault(k, []).append((title, t))
+            self.bag.setdefault(frozenset(k), []).append((title, t))
+            for s in stems(title):
+                self.stem.setdefault(s, []).append((title, t))
             if len(k) >= 2:
-                two.setdefault(k[:2], set()).add(self.exact[k])
-        self.two = {k: next(iter(v)) for k, v in two.items() if len(v) == 1}
-        self.joined = {" ".join(k): t for k, t in self.exact.items()}
+                two.setdefault(k[:2], {}).setdefault(k, (title, t))
+        self.two = {k: list(v.values()) for k, v in two.items() if len({t for _, t in v.values()}) == 1}
+        self.names = {s: t for s, v in self.stem.items() if stems(s)[-1] == s for _, t in v[:1]}
         self.hits: dict[str, str] = {}      # names matched without guessing, for OCR typos to match against
         self.complete = True                # False when the SEC's list couldn't be fetched
 
@@ -511,30 +810,54 @@ class TickerMap:
         tm.complete = bool(rows)
         return tm
 
+    @staticmethod
+    def tidy(name: str) -> str:
+        """A name off a scanned form without what follows it ("CMN CLASS A VOTING") and with its endings
+        spelled out: the form cuts long ones short ("INCORPO") and scans blur them ("CORPORATIGN")."""
+        name = name.upper()
+        head = re.split(r"\s(?:C[MIVHR]{1,3}N|REGOFF|NON VTG)\b", name)[0]
+        words = []
+        for w in (head if len(head) >= 3 else name).split():
+            for full in ("INCORPORATED", "CORPORATION", "HOLDINGS", "COMPANY", "LIMITED"):
+                if len(w) >= 5 and full.startswith(w) or len(w) >= 7 and difflib.SequenceMatcher(None, w, full).ratio() >= 0.85:
+                    w = full
+            words.append(w)
+        return re.sub(r"\bPUBLIC LIM\w*( COMP\w*)?$", "PLC", " ".join(words))
+
     def lookup(self, name: str, fuzzy: bool = True) -> str | None:
+        name = self.tidy(name)
         k = name_tokens(name)
         if not k:
             return None
-        joined = " ".join(k)
-        t = next((v for a, v in ALIASES.items() if joined.startswith(a) or f" {a}" in f" {joined}"), None)
-        t = t or self.exact.get(k) or self.bag.get(frozenset(k))
-        if not t:
+        plain = " ".join(re.split(r"[^A-Z0-9&$]+", name.upper())).strip()
+        t = next((v for a, v in ALIASES if a.search(plain)), None)
+        found = None if t else self.exact.get(k) or self.bag.get(frozenset(k))
+        if not t and not found and len(k) > 1 and len(k[0]) == 2:       # "AO SMITH": the SEC has "SMITH A O CORP"
+            found = self.exact.get((*k[1:], *k[0])) or self.bag.get(frozenset((*k[0], *k[1:])))
+        parts = stems(name)
+        if not t and not found:
+            found = next((self.stem[s] for s in parts if s in self.stem and len(s) >= 3 or s in ("3M", "F5", "GE", "HP")), None)
+        if not t and not found:
             # extra words on the form ("NIKE CLASS B CMN"): try shorter prefixes
             for n in range(len(k) - 1, 0, -1):
-                if n == 1 and len(k[0]) < 5 and any(len(w) > 3 for w in k[1:]):
+                if n == 1 and any(len(w) > 3 for w in k[1:]):      # "Vertex" is not Vertex Pharmaceuticals
                     break
-                t = self.exact.get(k[:n])
-                if t:
+                found = self.exact.get(k[:n])
+                if found:
                     break
-        if not t and len(k) >= 2:
-            t = self.two.get(k[:2])
+        if not t and not found and len(k) >= 2:
+            found = self.two.get(k[:2])
+        if found:       # "Compass, Inc." or "Compass Group PLC": the one spelled most like the form
+            full = letters(name)
+            like = lambda title: difflib.SequenceMatcher(None, full, letters(title)).ratio()
+            t = found[0][1] if len(found) == 1 else max(found, key=lambda f: round(like(f[0]), 3))[1]
         if t:
-            self.hits[joined] = t
+            self.hits[parts[-1]] = t
             return t
-        if not fuzzy:
+        if not fuzzy or len(parts[-1]) < 5:     # in a short name, one letter off is another company
             return None
         # OCR typos ("NETFUX", "UNITEOHEALTH"): close to a name already read cleanly, or very close to any
-        return closest(joined, self.hits, 0.75) or closest(joined, self.joined, 0.86 if len(joined) >= 12 else 0.92)
+        return closest(parts[-1], self.hits, 0.75) or closest(parts[-1], self.names, 0.86 if len(parts[-1]) >= 12 else 0.92)
 
 
 def closest(name: str, names: dict[str, str], cutoff: float) -> str | None:
@@ -548,13 +871,15 @@ def closest(name: str, names: dict[str, str], cutoff: float) -> str | None:
 
 
 def same_start(a: str, b: str) -> bool:
-    """Whether two names begin alike. A misread keeps the start ("NETFUX" for Netflix), or adds junk to the
-    front ("INTLFLAVORS" for International Flavors, "FHE PRUCIER" for The Procter), while a different company with the same ending
-    ("MAI CAPITAL MANAGEMENT" and "BIMINI CAPITAL MANAGEMENT") begins differently."""
-    first = a.split(" ")[0]
-    a, b = a.replace(" ", ""), b.replace(" ", "")[:8]
-    ratio = lambda x: difflib.SequenceMatcher(None, x, b).ratio()
-    return ratio(a[:8]) >= 0.5 or any(ratio(a[k:k + 8]) >= 0.75 for k in range(1, len(first) + 1))
+    """Whether two names begin alike. A misread keeps most of the start ("NETFUX" for Netflix) or adds junk
+    before it, while a different company with the same ending ("AKAMAI TECHNOLOGIES" and "ZEBRA TECHNOLOGIES")
+    begins differently."""
+    ratio = lambda x, y: difflib.SequenceMatcher(None, x, y).ratio()
+    return ratio(a[:5], b[:5]) >= 0.6 or max(ratio(a[k:k + 5], b[:5]) for k in range(1, 3)) >= 0.7
+
+
+_NOTE = re.compile(r"\bL[I1L|]N[KX][E3F][DO0]|\bINDICES\b|\bBASKET\b|\bNOTES?\b|CERTIFICATE|\bCD\b|DEPOSIT|"
+                   r"\bPERPET|\bPFD\b|\bPREFERRED\b")
 
 
 def classify_scan(t: dict, tickers: TickerMap, fuzzy: bool = True) -> None:
@@ -564,18 +889,20 @@ def classify_scan(t: dict, tickers: TickerMap, fuzzy: bool = True) -> None:
         t["ticker"], t["kind"] = m[2], "option"
         t["note"] = t["asset"]
         return
-    if re.search(r"LINKED TO|\bNOTES?\b|CERTIFICATE|\bCD\b|DEPOSIT", a):
+    if _NOTE.search(a):     # a bank's note that follows an index, or a preferred share: not the company's stock
         t["kind"] = "other"
         return
     if re.search(r"\bBONDS?\b|TREASURY|\d+(\.\d+)?\s*%|\bMUNI\b|MUNICIPAL|\bDUE\b|\bBDS?\b|\bREV\b|\d{1,2}/\d{1,2}/\d{2,4}", a):
         t["kind"] = "bond"
         return
     t["ticker"] = tickers.lookup(t["asset"], fuzzy)
-    if re.search(r"\bETF\b|\bFUND\b|ISHARES|SPDR|VANGUARD", a):
+    if re.search(r"\bETF\b|FUND\b|ISHARES|SPDR|VANGUARD|TAX ?EXEMPT", a):
         t["kind"] = "fund"
-        t["ticker"] = None if not tickers.exact.get(name_tokens(t["asset"])) else t["ticker"]
+        t["ticker"] = t["ticker"] if tickers.exact.get(name_tokens(t["asset"])) else None
     else:
-        t["kind"] = "stock" if t["ticker"] else "other"
+        # a town's or a state's bond says so in abbreviations ("KANE CNTY ILL CMNTY UNIT SCH DIST")
+        town = re.search(r"\bCNTYS?\b|\bSCH\b|\bAUTH|\bGO\b|\bREVS?\b|\bHSG\b|\bST\b.* TAX\b|\bWTR\b", a)
+        t["kind"] = "stock" if t["ticker"] else "bond" if town else "other"
 
 
 def rematch(trades: list[dict], tickers: TickerMap) -> None:
@@ -762,7 +1089,7 @@ def load_cache(paths_or_urls: list) -> dict[str, dict]:
             by_doc.setdefault(t["d"], []).append(t)
         who = {m["id"]: m for m in doc.get("members", [])}
         for f in doc.get("filings", []):
-            if f["doc"] not in cache or f.get("read_at", "") > cache[f["doc"]].get("read_at", ""):
+            if f["doc"] not in cache or (f.get("read_at") or "") > (cache[f["doc"]].get("read_at") or ""):
                 cache[f["doc"]] = {**f, "trades": by_doc.get(f["doc"], []), "member": who.get(f["m"])}
     return cache
 
@@ -772,6 +1099,10 @@ def load_cache(paths_or_urls: list) -> dict[str, dict]:
 def compact(t: dict, member: str, doc: str, filed: str) -> dict:
     out = {"m": member, "d": doc, "o": t["owner"], "t": t["ticker"], "a": t["asset"][:120], "k": t["kind"],
            "x": t["type"], "dt": t["date"], "fd": filed, "lo": t["lo"], "hi": t["hi"]}
+    if t["date"] and t["date"] > filed:     # a slip on the form: no one reports a trade before making it
+        out["dt"], out["wd"] = None, t["date"]
+    if not out["dt"] and t.get("notified") and t["notified"] <= filed:
+        out["nd"] = t["notified"]
     if t.get("note"):
         out["n"] = t["note"]
     if t.get("ocr"):
@@ -822,15 +1153,20 @@ def read_house_text(f: dict) -> tuple[str, list[dict]] | None:
     return None
 
 
-def read_house_scan(f: dict, tickers: TickerMap) -> tuple[str, list[dict]]:
+def read_house_scan(f: dict) -> tuple[str, list[dict], dict]:
+    """(status, trades, what couldn't be read) of a scanned House filing."""
     with tempfile.TemporaryDirectory() as td:
         pdf = Path(td) / "f.pdf"
         pdf.write_bytes(fetch_pdf(f))
-        trades = read_scan(pdf, date.fromisoformat(f["filed"]))
-    if trades is None:
-        return "paper", []
-    classify_all(trades, tickers)
-    return "read", trades
+        got = read_scan(pdf, date.fromisoformat(f["filed"]))
+    if got is None:
+        return "paper", [], {}
+    trades, pages = got
+    if not believable(trades):
+        print(f"  congress: scan {f['doc']} ({f['first']} {f['last']}) read too poorly to publish", file=sys.stderr)
+        return "paper", [], {}
+    # a row with no buy or sell box marked can't be used
+    return "read", [t for t in trades if t["type"]], {"pages": pages, "rows": sum(not t["type"] for t in trades)}
 
 
 class SenateSession:
@@ -861,16 +1197,53 @@ def read_senate(f: dict, session: SenateSession) -> tuple[str, list[dict]]:
     return "read", parse_senate_html(session.page(f["url"]))
 
 
+def drop_repeats(filings: list[dict]) -> int:
+    """Count each trade once. Members correct a report by filing it again, so when two of someone's filings
+    list mostly the same trades only the later one is kept (the other gets "by": the filing that replaced it).
+    A trade that turns up in two otherwise different filings stays in the first. Returns how many were dropped."""
+    from collections import Counter
+    key = lambda t: (t["dt"] or t.get("wd"), t["o"], t["t"] or t["a"].lower(), t["x"], t["lo"])
+    mine: dict[str, list[dict]] = {}
+    for f in filings:
+        if f["trades"] and not any(t.get("ocr") for t in f["trades"]):
+            mine.setdefault(f["m"], []).append(f)
+    dropped = 0
+    for fs in mine.values():
+        fs.sort(key=lambda f: (f["filed"], bool(f.get("amendment")), f["doc"]))
+        counts = [Counter(map(key, f["trades"])) for f in fs]
+        for i, old in enumerate(fs):
+            for j in range(i + 1, len(fs)):
+                same = (counts[i] & counts[j]).total()
+                if same >= 0.6 * max(counts[i].total(), counts[j].total()):
+                    old["by"] = fs[j]["doc"]
+                    dropped += len(old["trades"])
+                    old["trades"], counts[i] = [], Counter()
+                    break
+        seen: Counter = Counter()
+        for f, c in zip(fs, counts):
+            again, keep = c & seen, []
+            for t in f["trades"]:
+                if again[key(t)] > 0:
+                    again[key(t)] -= 1
+                    dropped += 1
+                else:
+                    keep.append(t)
+            f["trades"] = keep
+            seen |= c
+    return dropped
+
+
 RETURN_TICKERS = 1500    # stocks to price for "stock since the trade" (the featured members' always included)
 
 
 def add_returns(trades: list[dict]) -> int:
     """Set r (the stock's move from the trade date to the latest close) and rs (the S&P 500's over the
-    same days) on stock and option trades. Returns how many trades got one."""
+    same days) on stock and option trades. A stock whose prices can't be fetched keeps the figures of the
+    last build. Returns how many trades were priced now."""
+    from bisect import bisect_right
     from collections import Counter
 
-    import pandas as pd
-    import yfinance as yf
+    from . import quotes
 
     use = [t for t in trades if t.get("t") and t.get("dt") and t["k"] in ("stock", "option")
            and re.fullmatch(r"[A-Z]{1,5}(-[A-Z])?", t["t"])]
@@ -878,33 +1251,37 @@ def add_returns(trades: list[dict]) -> int:
         return 0
     counts = Counter(t["t"] for t in use)
     pick = {t["t"] for t in use if t["m"] in FEATURED} | {k for k, _ in counts.most_common(RETURN_TICKERS)}
-    first = max(date.fromisoformat(min(t["dt"] for t in use)), date.today() - timedelta(days=800))
-    start = (first - timedelta(days=10)).isoformat()
-    try:
-        px = yf.download(sorted(pick | {"SPY"}), start=start, auto_adjust=True, progress=False, threads=True)["Close"]
-    except Exception as e:
-        print(f"  congress: prices unavailable ({e})", file=sys.stderr)
+    closes = quotes.daily_closes(sorted(pick | {"SPY"}))
+    spy = closes.get("SPY")
+    if not spy:
+        print("  congress: no prices; keeping the last ones", file=sys.stderr)
         return 0
-    if isinstance(px, pd.Series):
-        px = px.to_frame()
-    series = {c: px[c].dropna() for c in px.columns}
-    spy = series.get("SPY")
-    if spy is None or spy.empty:
-        return 0
+
+    def move(series, when: str) -> float | None:
+        days, prices = series
+        i = bisect_right(days, when)
+        return prices[-1] / prices[i - 1] - 1 if i else None
+
     n = 0
     for t in use:
-        s = series.get(t["t"])
-        if s is None or len(s) < 2:
+        s = closes.get(t["t"])
+        if not s:
             continue
-        when = pd.Timestamp(t["dt"])
-        if when < s.index[0]:
+        r, rs = move(s, t["dt"]), move(spy, t["dt"])
+        if r is None or rs is None:
+            t.pop("r", None), t.pop("rs", None)
             continue
-        p0, p1 = s.asof(when), s.iloc[-1]
-        q0, q1 = spy.asof(when), spy.iloc[-1]
-        if p0 and p0 > 0 and q0 and q0 > 0:
-            t["r"], t["rs"] = round(float(p1 / p0 - 1), 4), round(float(q1 / q0 - 1), 4)
-            n += 1
+        t["r"], t["rs"] = round(r, 4), round(rs, 4)
+        n += 1
     return n
+
+
+def attempt(f: dict, fn, *args):
+    try:
+        return fn(f, *args)
+    except Exception as e:
+        print(f"  congress: {f['chamber']} {f['doc']} ({f['first']} {f['last']}): {e}", file=sys.stderr)
+        return "error"
 
 
 def build(today: date | None = None, reparse: bool = False, workers: int = 4, extra_names: list[tuple[str, str]] = (),
@@ -961,7 +1338,8 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
         if f["m"] in HELD:
             f.update(status="paper", read_at=None, trades=[])
         elif c and c.get("status") in ("read", "paper") and c.get("v") == PARSER:
-            f.update(status=c["status"], read_at=c.get("read_at"), trades=c["trades"])
+            f.update(status=c["status"], read_at=c.get("read_at"), trades=c["trades"],
+                     **{k: c[k] for k in ("gaps", "by") if c.get(k)})
         else:
             todo.append(f)
     print(f"  congress: {len(filings)} filings in the last year, {len(todo)} to read", file=sys.stderr)
@@ -976,13 +1354,6 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
                 extra_names = []
         tickers = TickerMap.from_sec(extra_names)
 
-    def attempt(f, fn, *args):
-        try:
-            return fn(f, *args)
-        except Exception as e:
-            print(f"  congress: {f['chamber']} {f['doc']} ({f['first']} {f['last']}): {e}", file=sys.stderr)
-            return "error"
-
     results = []
     # 1. typed House filings, read in parallel (downloads are the slow part)
     house_todo = [f for f in todo if f["chamber"] == "house"]
@@ -990,11 +1361,16 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
         first = list(ex.map(lambda f: (f, attempt(f, read_house_text)), house_todo))
     scans = [f for f, r in first if r is None]
     results += [(f, r) for f, r in first if r is not None]
-    # 2. scans: OCR is CPU-bound, so one single-threaded tesseract per core
+    # 2. scans are all computing, so one process per core
     if scans:
         print(f"  congress: reading {len(scans)} scanned filings with OCR", file=sys.stderr)
-        with ThreadPoolExecutor(max_workers=max(1, min(os.cpu_count() or 2, 8))) as ex:
-            results += list(ex.map(lambda f: (f, attempt(f, read_house_scan, tickers)), scans))
+        with ProcessPoolExecutor(max_workers=max(1, min(os.cpu_count() or 2, 8))) as ex:
+            for f, r in zip(scans, ex.map(attempt, scans, [read_house_scan] * len(scans))):
+                if r != "error":
+                    classify_all(r[1], tickers)
+                    f["gaps"] = {k: v for k, v in r[2].items() if v}
+                    r = r[:2]
+                results.append((f, r))
     # 3. Senate pages share one session (a fresh one: the search's may have timed out by now); keep them gentle
     session = SenateSession()
     for f in [f for f in todo if f["chamber"] == "senate"]:
@@ -1013,11 +1389,11 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
     if not kept:
         print("  congress: nothing read; leaving congress.json as it was", file=sys.stderr)
         return None
-    # (a scanned row with no buy/sell mark can't be placed; prices are added fresh below)
-    trades = [{k: v for k, v in t.items() if k not in ("r", "rs")} for f in kept for t in f["trades"] if t.get("x")]
+    drop_repeats(kept)
+    trades = [t for f in kept for t in f["trades"]]
     if tickers and tickers.complete:
         rematch([t for t in trades if t.get("ocr")], tickers)
-    trades.sort(key=lambda t: (t["fd"], t["dt"] or ""), reverse=True)
+    trades.sort(key=lambda t: (t["fd"], t["dt"] or t.get("nd") or ""), reverse=True)
     if prices:
         print(f"  congress: {add_returns(trades)} trades priced", file=sys.stderr)
     used = {f["m"] for f in kept}
@@ -1030,7 +1406,7 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
                            for m in used | set(FEATURED) if m in members.info), key=lambda m: m["name"]),
         "filings": sorted(({"doc": f["doc"], "m": f["m"], "chamber": f["chamber"], "filed": f["filed"],
                             "url": f["url"], "status": f["status"], "n": len(f["trades"]), "v": 0 if f["m"] in HELD else PARSER,
-                            "read_at": f.get("read_at")} for f in kept), key=lambda f: f["filed"], reverse=True),
+                            "read_at": f.get("read_at"), **{k: f[k] for k in ("gaps", "by") if f.get(k)}} for f in kept), key=lambda f: f["filed"], reverse=True),
         "trades": trades,
         "errors": sum(1 for f in filings if f.get("status") == "error"),
     }
@@ -1039,6 +1415,31 @@ def build(today: date | None = None, reparse: bool = False, workers: int = 4, ex
     print(f"  congress: {len(trades)} trades from {len(kept)} filings by {len(used)} members "
           f"({doc['errors']} filings failed and will be retried)", file=sys.stderr)
     return doc
+
+
+def split(out: Path) -> int:
+    """congress/<TICKER>.json for each stock with a page: its trades and who made them, so that page
+    needn't download every trade. Reads the summary.json and congress.json in `out`."""
+    try:
+        wanted = {s["ticker"] for s in json.loads((out / "summary.json").read_text())["stocks"]}
+        doc = json.loads((out / "congress.json").read_text())
+    except (OSError, ValueError, KeyError):
+        return 0
+    by_ticker: dict[str, list[dict]] = {}
+    for t in doc["trades"]:
+        if t.get("t") in wanted:
+            by_ticker.setdefault(t["t"], []).append(t)
+    folder = out / "congress"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.json"):
+        if old.stem not in by_ticker:
+            old.unlink()
+    for ticker, trades in by_ticker.items():
+        who = {t["m"] for t in trades}
+        (folder / f"{ticker}.json").write_text(json.dumps(
+            {"updated": doc["updated"], "members": [m for m in doc["members"] if m["id"] in who], "trades": trades},
+            separators=(",", ":")))
+    return len(by_ticker)
 
 
 def main(argv: list[str] | None = None) -> int:

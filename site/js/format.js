@@ -88,7 +88,14 @@
     return short ? md : `${md}, ${m[1]}`;
   }
 
-  const F = { ok, esc, pct, delta, money, compact, num, ratio, grade, risk, signal, signalName, trend, date };
+  /** The date in New York, where the market is: "2026-12-23". */
+  const nyDay = (now = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  /** What to call a market day: "today" only on that day, otherwise its date ("Dec 22"). */
+  const dayName = (day, now) => (day === nyDay(now) ? "today" : date(day, true));
+  /** The same after a verb: "rose today", "rose on Dec 22". */
+  const onDay = (day, now) => (day === nyDay(now) ? "today" : `on ${date(day, true)}`);
+
+  const F = { nyDay, dayName, onDay, ok, esc, pct, delta, money, compact, num, ratio, grade, risk, signal, signalName, trend, date };
   if (typeof window !== "undefined") window.F = F;
   if (typeof module !== "undefined") module.exports = F;
 })();

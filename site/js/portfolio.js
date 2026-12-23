@@ -224,7 +224,7 @@
     sum.stocks.forEach((r) => research.add(r.ticker));
     for (const e of sum.extra || []) {
       extra.set(e.ticker, e);
-      meta[e.ticker] = { ticker: e.ticker, company: e.name, category: e.kind === "fund" ? "Funds & ETFs" : "Other stocks", price: e.price };
+      meta[e.ticker] = { ticker: e.ticker, company: e.name, category: e.kind === "fund" ? "Funds & ETFs" : "Other stocks", price: e.price, ended: e.ended };
     }
     for (const b of sum.benchmarks) meta[b.ticker] = { ticker: b.ticker, company: `${b.name} index fund`, category: "Funds & ETFs", price: b.price };
     return meta;
@@ -236,7 +236,7 @@
   window.portfolioPage = async function (app, params) {
     const sum = await SS.summary();
     const meta = buildMeta(sum);
-    const tickers = [...BENCH, ...sum.stocks.map((r) => r.ticker), ...extra.keys()].sort();
+    const tickers = [...BENCH, ...sum.stocks.map((r) => r.ticker), ...[...extra.keys()].filter((t) => !extra.get(t).ended)].sort();
     const asOf = sum.as_of;
     let state = loadState();
 
@@ -265,7 +265,8 @@
     const spyNow = meta.SPY.price;
     const rows = Object.entries(st.holdings).map(([t, h]) => {
       const price = priceNow(t), value = h.shares * price;
-      const status = h.stop && price <= h.stop ? ["critical", "!!", "Below stop"]
+      const status = meta[t]?.ended ? ["warning", "!", "Stopped trading"]
+        : h.stop && price <= h.stop ? ["critical", "!!", "Below stop"]
         : h.target && price >= h.target ? ["good", "✓", "Hit target"] : ["good", "–", "Hold"];
       return { t, h, price, value, gain: value - h.cost, gainPct: value / h.cost - 1, status };
     }).sort((a, b) => b.value - a.value);
@@ -364,7 +365,7 @@
         <h2>Holdings</h2>
         ${rows.length ? `<div class="table-wrap pf-holdings"><table>
           <thead><tr><th>Stock</th><th class="r">Shares</th><th class="r">Avg cost</th><th class="r">Price</th><th class="r">Value</th><th class="r">Gain</th><th class="r">Weight</th>
-            <th class="r">Stop</th><th class="r">Target</th><th>Status</th><th>Signal today</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <th class="r">Stop</th><th class="r">Target</th><th>Status</th><th>Signal</th><th><span class="sr-only">Actions</span></th></tr></thead>
           <tbody>${rows.map((r) => `<tr>
             <td>${tickerCell(r.t, meta)}</td>
             <td class="r num">${H(F.num(r.h.shares, r.h.shares < 10 ? 4 : 2))}</td><td class="r num">${M(r.h.cost / r.h.shares)}</td>

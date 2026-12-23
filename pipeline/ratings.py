@@ -145,6 +145,8 @@ def grade_universe(metrics_by_ticker: dict[str, dict[str, float | None]],
         factors = {}
         for name, factor_metrics in FACTORS.items():
             ranks = [metric_ranks[k][t] for k, _ in factor_metrics if t in metric_ranks[k]]
+            if name == "value" and not any(t in metric_ranks[k] for k in ("forward_pe", "price_to_sales")):
+                ranks = []      # no profits and no sales to set the price against: analysts' hopes aren't value
             score = round(mean(ranks), 1) if ranks else None
             factors[name] = {"score": score, "grade": letter(score), "metrics_used": len(ranks)}
         scored = {n: f["score"] for n, f in factors.items() if f["score"] is not None}

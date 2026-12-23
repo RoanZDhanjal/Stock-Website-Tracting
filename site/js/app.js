@@ -10,13 +10,23 @@
   async function load(path) {
     if (!cache[path]) {
       cache[path] = fetch(path, { cache: "no-cache" }).then((r) => {
-        if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
+        if (!r.ok) throw Object.assign(new Error(`${path}: HTTP ${r.status}`), { status: r.status });
         return r.json();
       });
+      cache[path].catch(() => { delete cache[path]; });   // a failed download is tried again next time
     }
     return cache[path];
   }
   const summary = () => load("data/summary.json");
+
+  /** What to show when a page's data didn't arrive, with a way to try again. */
+  function failed(what) {
+    return `<h1>Couldn't load ${F.esc(what)}</h1>
+      <p>${navigator.onLine === false ? "You're offline, and this page isn't saved on this device yet. It will load when you're connected again."
+        : "The download didn't finish. Check your connection and try again; if it keeps happening, the site may be updating, which takes a few minutes."}</p>
+      <p><button type="button" class="btn primary" data-retry>Try again</button> <a class="btn" href="#/">Go to Home</a></p>`;
+  }
+  document.addEventListener("click", (e) => { if (e.target.closest("[data-retry]")) route(); });
 
   // ---------- watchlist (stored in this browser only) ----------
   const watchlist = {
@@ -67,7 +77,8 @@
   });
 
   // ---------- search ----------
-  window.Search.init(() => summary().then((s) => s.stocks));
+  const searchList = (s) => [...s.stocks, ...(s.extra || []).filter((e) => !e.ended).map((e) => ({ ticker: e.ticker, company: e.name, category: "Prices only", extra: true }))];
+  window.Search.init(() => summary().then(searchList));
   summary().then((s) => {
     document.getElementById("footer-meta").textContent =
       `Prices from the market close on ${F.date(s.as_of)}, updated every weekday evening. Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
@@ -132,6 +143,7 @@
   document.querySelector(".skip")?.addEventListener("click", (e) => { e.preventDefault(); app.focus(); app.scrollIntoView(); });
 
   // ---------- shared bits ----------
+  const cap = (x) => x.charAt(0).toUpperCase() + x.slice(1);
   const link = (t) => `<a class="tkr" href="#/stock/${encodeURIComponent(t)}">${F.esc(t)}</a>`;
   const quantCell = (q) => (F.ok(q) ? `<span class="num"><b>${q.toFixed(2)}</b></span>` : '<span class="muted">—</span>');
 
@@ -162,7 +174,7 @@
   }
 
   // ---------- pages ----------
-  /** Today's market: everything the old front page showed, one click from Home. */
+  /** The market page: everything the old front page showed, one click from Home. */
   async function market() {
     setNav("market");
     const s = await summary();
@@ -180,7 +192,7 @@
     const li = (r, right) => `<li><span>${starBtn(r.ticker)} ${link(r.ticker)} <span class="co small">${F.esc(r.company)}</span></span><span>${right}</span></li>`;
 
     app.innerHTML = `
-      <h1>Today's market</h1>
+      <h1>${F.dayName(s.as_of) === "today" ? "Today's market" : `The market on ${F.date(s.as_of, true)}`}</h1>
       <p class="muted">Prices from the market close on ${F.date(s.as_of)}. ${up} of ${stocks.length} stocks on the list rose. Sparklines show the last 3 months.</p>
 
       <div class="grid cols-4">
@@ -188,7 +200,7 @@
           <div class="card tile">
             <span class="label">${F.esc(b.name)} <span class="muted">(${b.ticker})</span></span>
             <div class="bench"><div><div class="value">${F.money(b.price)}</div>
-              <div class="delta">${F.delta(b.change_1d, 2)} today · ${F.pct(b.change_ytd)} YTD</div></div>
+              <div class="delta">${F.delta(b.change_1d, 2)} ${F.onDay(s.as_of)} · ${F.pct(b.change_ytd)} YTD</div></div>
               ${Charts.sparkline(b.spark)}</div>
           </div>`).join("")}
       </div>
@@ -202,7 +214,7 @@
       </div>
 
       <div class="card" style="margin-top:16px">
-        <h2>Today's biggest moves</h2>
+        <h2>Biggest moves ${F.onDay(s.as_of)}</h2>
         <div class="grid cols-2" style="gap:24px">
           <div><p class="card-sub">Up</p><ul class="mini-list">${gainers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul></div>
           <div><p class="card-sub">Down</p><ul class="mini-list">${losers.map((r) => li(r, F.delta(r.change_1d))).join("")}</ul></div>
@@ -221,7 +233,7 @@
       <div class="grid cols-3" style="margin-top:16px">
         <div class="card"><h2>Buy-the-dip setups</h2>
           <p class="card-sub">Uptrend (above the 200-day average) with a short-term pullback (RSI under 40).</p>
-          ${dips.length ? `<ul class="mini-list">${dips.map((r) => li(r, `<span class="num small">RSI ${F.num(r.rsi, 0)}</span>`)).join("")}</ul>` : '<p class="muted">None today.</p>'}</div>
+          ${dips.length ? `<ul class="mini-list">${dips.map((r) => li(r, `<span class="num small">RSI ${F.num(r.rsi, 0)}</span>`)).join("")}</ul>` : '<p class="muted">None right now.</p>'}</div>
         <div class="card"><h2>Insiders buying</h2>
           <p class="card-sub">Open-market purchases by executives or directors in the last 6 months, one of the more meaningful signals.</p>
           ${insiders.length ? `<ul class="mini-list">${insiders.slice(0, 8).map((r) => li(r, `<span class="small">${r.insider_buys} buy${r.insider_buys > 1 ? "s" : ""}</span>`)).join("")}</ul>` : '<p class="muted">No open-market insider buying.</p>'}</div>
@@ -264,12 +276,12 @@
     return stocks.filter((r) => F.ok(r.quant) && Prefs.riskFits(r.risk_level, style) && (!sectors.length || sectors.includes(Galaxy.groupOf(r.category))))
       .sort((a, b) => b.quant - a.quant).slice(0, n);
   }
-  const headlineOf = (r) => Verdict.summarize({ grades: r.grades || {}, risk_level: r.risk_level, risk_score: r.risk_score, trend: r.trend, signal: r.signal }).headline;
+  const headlineOf = (r) => Verdict.summarize({ grades: r.grades || {}, makes_profit: r.makes_profit, risk_level: r.risk_level, risk_score: r.risk_score, trend: r.trend, signal: r.signal }).headline;
   const screenerHref = (style) => `#/screener${Prefs.RISK[style] && Prefs.RISK[style].filter ? "?risk=" + encodeURIComponent(Prefs.RISK[style].filter) : "?risk=any"}`;
   const countFor = (stocks, style) => stocks.filter((r) => Prefs.riskFits(r.risk_level, style)).length;
 
   /** "My stocks": the watchlist with what changed since the last data day this browser saw. */
-  function myStocks(seen, mine) {
+  function myStocks(seen, mine, day) {
     if (!mine.length) return "";
     const since = seen && seen.prev_as_of ? F.date(seen.prev_as_of, true) : "";
     const notes = (r) => {
@@ -285,7 +297,7 @@
       <h2 id="mine-h">My stocks <a class="small" href="#/screener?watch=1&risk=any">Open in screener →</a></h2>
       <p class="card-sub">${since ? `Changes since your last visit (${since} close).` : "Your watchlist. Next time, this shows what changed since your visit."}</p>
       <div class="table-wrap"><table>
-        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">Today</th><th class="r">Quant ${F.tip("quant")}</th><th>Signal</th></tr></thead>
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">${cap(F.dayName(day))}</th><th class="r">Quant ${F.tip("quant")}</th><th>Signal</th></tr></thead>
         <tbody>${mine.slice(0, 8).map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>${notes(r)}</td>
           <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
           <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
@@ -313,10 +325,10 @@
           ? `From your sectors: ${mySectors.map((i) => F.esc(Galaxy.GROUPS[i][0])).join(", ")}. <button type="button" class="linkish" id="picks-all">Show all sectors</button>`
           : `From every sector. <button type="button" class="linkish" id="picks-all">Only my sectors</button>`}</p>` : ""}
       ${list.length ? `<div class="table-wrap"><table class="pick-table">
-        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Quant</th><th>Risk</th><th>In one line</th></tr></thead>
-        <tbody>${list.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span></td>
-          <td class="r">${quantCell(r.quant)}</td><td>${F.risk(r.risk_level, r.risk_score)}</td><td class="why">${F.esc(headlineOf(r))}</td></tr>`).join("")}</tbody>
-      </table></div>` : '<p class="muted">No stocks in your sectors fit this risk level. Try a higher level, or show all sectors.</p>'}
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Rating<span class="th-sub"> out of 5</span> ${F.tip("quant")}</th><th>Risk</th><th>Timing ${F.tip("signal")}</th></tr></thead>
+        <tbody>${list.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td class="what">${link(r.ticker)} <span class="co">${F.esc(r.company)}</span><div class="why">${F.esc(headlineOf(r))}</div></td>
+          <td class="r">${quantCell(r.quant)}</td><td>${F.risk(r.risk_level, r.risk_score)}</td><td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
+      </table></div>${list.some((r) => /AVOID|BREAKING/.test(r.signal || "")) ? `<p class="small muted">The rating scores the company against its peers. Timing looks only at the share price, so a well-rated stock can still say "avoid" while its price is falling.</p>` : ""}` : '<p class="muted">No stocks in your sectors fit this risk level. Try a higher level, or show all sectors.</p>'}
       <p class="small"><a href="${screenerHref(st)}">See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks →</a></p>`;
     };
 
@@ -327,7 +339,7 @@
     const best = stocks.filter((r) => F.ok(r.quant) && F.ok(r.risk_score) && Galaxy.corner(r) === 0).length;
 
     const parts = {
-      mine: () => myStocks(seen, mine),
+      mine: () => myStocks(seen, mine, s.as_of),
       picks: () => `<section class="card" aria-labelledby="risk-h">
             <h2 id="risk-h">Best rated for the risk you can take</h2>
             <div class="risk-pick" role="group" aria-labelledby="risk-h">
@@ -345,14 +357,14 @@
             </div>
           </section>`,
       today: () => `<aside class="card home-today" aria-labelledby="today-h">
-          <h2 id="today-h">Today</h2>
+          <h2 id="today-h">${F.dayName(s.as_of) === "today" ? "Today" : "Last market day"}</h2>
           <p class="card-sub">Market close on ${F.date(s.as_of)}</p>
           ${s.benchmarks.slice(0, 2).map((b) => `<div class="today-row"><span>${F.esc(b.name)}</span><span>${F.delta(b.change_1d, 2)}</span></div>`).join("")}
           <div class="today-row"><span>Stocks on the list that rose</span><span class="num">${up} of ${stocks.length}</span></div>
           <div class="today-row"><span>Timing signals that changed</span><span class="num">${sigs}</span></div>
           ${moves.length ? `<div class="today-row"><span>Biggest gain</span><span>${link(moves[0].ticker)} ${F.delta(moves[0].change_1d)}</span></div>
             <div class="today-row"><span>Biggest drop</span><span>${link(moves[moves.length - 1].ticker)} ${F.delta(moves[moves.length - 1].change_1d)}</span></div>` : ""}
-          <p style="margin-top:12px"><a class="btn" href="#/market">See today's market</a></p>
+          <p style="margin-top:12px"><a class="btn" href="#/market">See the whole market</a></p>
           <h3 style="margin-top:18px">New to investing?</h3>
           <ul class="plain-links">
             <li><a href="#/learn">Learn the basics in 10 minutes</a></li>
@@ -368,8 +380,8 @@
       <div class="home${showToday ? "" : " no-aside"}">
         <div class="home-main">
           <section class="home-hero">
-            <h1>Growth stocks, graded and explained.</h1>
-            <p>${stocks.length} researched growth stocks, graded every weekday. Every grade shows its math.</p>
+            <h1>Stocks, graded and explained.</h1>
+            <p>${stocks.length} researched companies, most of them growing fast, graded every weekday. Every grade shows its math.</p>
             <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
               <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Microsoft or NVDA" aria-label="Search stocks by ticker or company"
                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
@@ -383,7 +395,7 @@
       </div>
       <p class="small muted home-custom"><a href="#/settings?s=home">Choose what Home shows</a></p>`;
 
-    Search.init(() => Promise.resolve(stocks), { form: "home-search", input: "home-search-input", list: "home-search-list", prefix: "hs-", slash: false });
+    Search.init(() => Promise.resolve(searchList(s)), { form: "home-search", input: "home-search-input", list: "home-search-list", prefix: "hs-", slash: false });
     const redrawPicks = () => { const el = document.getElementById("picks"); if (el) { el.innerHTML = picksHtml(style); bindPicks(); } };
     const bindPicks = () => document.getElementById("picks-all")?.addEventListener("click", () => { onlyMine = !onlyMine; redrawPicks(); document.getElementById("picks-all")?.focus(); });
     bindPicks();
@@ -401,11 +413,11 @@
   let gx = null;   // the live view (map, 3D or heat map), disposed whenever the page or view changes
   const dropGalaxy = () => { if (gx) { gx.dispose(); gx = null; } };
 
-  function gxTip(p) {
+  function gxTip(p, day) {
     const r = p.r, g = r.revenue_growth;
     return `<b>${F.esc(r.ticker)}</b> ${F.esc(r.company)}
       <span class="gx-tip-grp"><i style="background:var(--cat-${p.group + 1})"></i>${F.esc(Galaxy.GROUPS[p.group][0])}</span>
-      <dl><div><dt>Today</dt><dd>${F.delta(r.change_1d)}</dd></div>
+      <dl><div><dt>${cap(F.dayName(day))}</dt><dd>${F.delta(r.change_1d)}</dd></div>
         <div><dt>Risk</dt><dd>${F.risk(r.risk_level, r.risk_score)}</dd></div>
         <div><dt>Quant</dt><dd class="num">${F.ok(r.quant) ? r.quant.toFixed(2) : "—"}</dd></div>
         <div><dt>Revenue growth</dt><dd>${F.ok(g) ? F.delta(g, 0) : '<span class="muted">not reported</span>'}</dd></div>
@@ -423,7 +435,7 @@
   const GX_INTRO = {
     map: (n) => `All ${n} stocks on one map. Further right is riskier and higher up is better rated, so the strongest stocks with low or medium risk sit in the top-left corner. Bigger bubbles are bigger companies.`,
     "3d": (n) => `The same map tilted into 3D: revenue growth is the depth, so fast growers sit closer to you. Turn it to see which strong, steady stocks are also growing fastest.`,
-    heat: (n) => `All ${n} stocks as tiles, grouped by sector. Bigger tiles are bigger companies; the color shows today's move or the rating.`,
+    heat: (n) => `All ${n} stocks as tiles, grouped by sector. Bigger tiles are bigger companies; the color shows the last day's move or the rating.`,
   };
 
   async function galaxyPage(params) {
@@ -461,7 +473,7 @@
       <details class="card gx-table">
         <summary>Every stock as a table</summary>
         <div class="table-wrap"><table>
-          <thead><tr><th>Stock</th><th>Group</th><th>Corner</th><th class="r">Today</th><th class="r">Risk</th><th class="r">Quant</th><th class="r">Revenue growth</th><th class="r">Company size</th></tr></thead>
+          <thead><tr><th>Stock</th><th>Group</th><th>Corner</th><th class="r">${cap(F.dayName(s.as_of))}</th><th class="r">Risk</th><th class="r">Quant</th><th class="r">Revenue growth</th><th class="r">Company size</th></tr></thead>
           <tbody>${[...pts].sort((a, b) => b.r.quant - a.r.quant).map((p) => `<tr><td>${link(p.r.ticker)} <span class="co">${F.esc(p.r.company)}</span></td>
             <td class="small">${F.esc(Galaxy.GROUPS[p.group][0])}</td><td class="small">${Galaxy.CORNERS[Galaxy.corner(p.r)][0]}</td><td class="r">${F.delta(p.r.change_1d)}</td>
             <td class="r">${F.risk(p.r.risk_level, p.r.risk_score)}</td>
@@ -474,7 +486,7 @@
     const stage = document.getElementById("gx-stage"), tip = document.getElementById("gx-tip"), sub = document.getElementById("gx-sub");
     const showTip = (p, at) => {
       if (!p || !at) { tip.hidden = true; return; }
-      tip.innerHTML = gxTip(p); tip.hidden = false;
+      tip.innerHTML = gxTip(p, s.as_of); tip.hidden = false;
       const w = stage.clientWidth, x = Math.min(Math.max(at.x + 14, 8), w - tip.offsetWidth - 8);
       const y = at.y + 14 + tip.offsetHeight > stage.clientHeight ? at.y - tip.offsetHeight - 14 : at.y + 14;
       tip.style.transform = `translate(${x}px, ${Math.max(8, y)}px)`;
@@ -490,7 +502,7 @@
       : `<span>−3% or worse</span><span class="hm-scale" aria-hidden="true"></span><span>no change</span><span class="hm-scale up" aria-hidden="true"></span><span>+3% or better</span>`;
     const drawSub = () => {
       sub.innerHTML = view === "heat" ? `<div class="hm-bar"><div class="seg" role="group" aria-label="Color tiles by">
-          <button type="button" data-by="today" aria-pressed="${by === "today"}" class="${by === "today" ? "on" : ""}">Today's move</button>
+          <button type="button" data-by="today" aria-pressed="${by === "today"}" class="${by === "today" ? "on" : ""}">1-day move</button>
           <button type="button" data-by="quant" aria-pressed="${by === "quant"}" class="${by === "quant" ? "on" : ""}">Rating</button></div>
           <div class="hm-legend small muted">${legend()}</div></div>`
         : view === "3d" ? `<div class="hm-bar"><p class="small muted" style="margin:0">Revenue growth is the depth: faster growers sit closer to you.</p>
@@ -676,7 +688,7 @@
         return typeof x === "string" ? state.dir * x.localeCompare(y) : state.dir * (x - y);
       });
       document.querySelector("#screen tbody").innerHTML = rows.map((r) => stockRow(r, SCREEN_COLS)).join("")
-        || `<tr><td colspan="${SCREEN_COLS.length}" class="muted">No stocks match these filters.</td></tr>`;
+        || `<tr><td colspan="${SCREEN_COLS.length}" class="muted">No stocks match these filters.${state.q ? ` StockScope researches ${s.stocks.length} companies, so the one you want may not be covered.` : ""}</td></tr>`;
       document.getElementById("f-count").textContent = `${rows.length} of ${s.stocks.length} stocks`;
       const want = "#/screener?" + toQuery();
       if (location.hash !== want && /^#\/screener/.test(location.hash)) history.replaceState(null, "", want);
@@ -766,8 +778,17 @@
     setNav("");
     let d;
     try { d = await load(`data/stocks/${encodeURIComponent(ticker)}.json`); }
-    catch {
-      app.innerHTML = `<h1>${F.esc(ticker)}</h1><p>${F.esc(ticker)} isn't on StockScope's research list, so it has no page here. Search for another company, or browse every stock on the list in the screener.</p><p><a href="#/screener">Open the screener</a></p>`;
+    catch (err) {
+      if (err.status !== 404) { app.innerHTML = failed(`the ${ticker} page`); return; }
+      const s = await summary(), x = (s.extra || []).find((e) => e.ticker === ticker);
+      app.innerHTML = x
+        ? `<h1 data-title="${F.esc(x.name)} (${F.esc(ticker)})">${F.esc(x.name)} <span class="muted">${F.esc(ticker)}</span></h1>
+          ${x.ended ? `<p>${F.esc(x.name)} stopped trading on ${F.date(x.ended)}, at ${F.money(x.price)}. That usually means it was bought or merged.</p><p><a class="btn" href="#/screener">See the ${s.stocks.length} researched stocks</a></p>`
+          : `<p><span class="price">${F.money(x.price)}</span> &nbsp;${F.delta(x.change_1d, 2)} ${F.onDay(s.as_of)}</p>
+          <p>StockScope has prices for ${F.esc(x.name)} but hasn't researched it, so there are no grades, signals or risk score. You can still practice buying it.</p>
+          <p><a class="btn primary" href="#/portfolio?buy=${encodeURIComponent(ticker)}">+ Paper trade</a> <a class="btn" href="#/congress?t=${encodeURIComponent(ticker)}">Congress trades in ${F.esc(ticker)}</a>
+            <a class="btn" href="#/screener">See the ${s.stocks.length} researched stocks</a></p>`}`
+        : `<h1>${F.esc(ticker)}</h1><p>StockScope doesn't cover ${F.esc(ticker)}. It researches ${s.stocks.length} stocks, listed in the screener.</p><p><a class="btn primary" href="#/screener">See every stock</a></p>`;
       return;
     }
     const q = d.quote, f = d.fundamentals, sh = d.sheet, sig = d.signals, rk = d.risk, g = d.grades;
@@ -801,7 +822,7 @@
       if (safest !== hold) btNote += ` "${F.esc(safest.name)}" had the smallest worst drop (${F.pct(safest.max_drawdown, 0)} vs ${F.pct(hold.max_drawdown, 0)}).`;
     }
 
-    const tgt = [f.analyst_target_low, f.analyst_target_mean, f.analyst_target_high, price, f.fifty_two_week_low, f.fifty_two_week_high].filter(F.ok);
+    const tgt = [f.analyst_target_low, f.analyst_target_mean, f.analyst_target_high, price].filter(F.ok);
     const lo = Math.min(...tgt), hi = Math.max(...tgt);
     const pos = (v) => ((v - lo) / (hi - lo || 1)) * 100;
     const analystBar = F.ok(f.analyst_target_mean) ? `
@@ -815,9 +836,10 @@
         <div class="mark" style="left:${pos(f.analyst_target_mean)}%;background:var(--series-1);width:4px"></div>
         <div class="mark" style="left:${pos(price)}%;background:var(--text);width:4px"></div>
       </div>
-      <div class="range-labels"><span>${F.money(lo)}</span><span>${F.money(hi)}</span></div>
-      <p style="margin-top:8px">Average target implies ${F.delta(f.analyst_upside, 0)} from here · ${f.analyst_count || "?"} analysts ·
+      <div class="range-labels"><span>${lo === price && lo !== f.analyst_target_low ? "Price" : "Low target"} ${F.money(lo)}</span><span>${hi === price && hi !== f.analyst_target_high ? "Price" : "High target"} ${F.money(hi)}</span></div>
+      <p style="margin-top:8px">Average target implies ${F.delta(f.analyst_target_mean / price - 1, 0)} from here · ${f.analyst_count || "?"} analyst${f.analyst_count === 1 ? "" : "s"} ·
         consensus <b>${F.esc((f.analyst_rating || "n/a").replace("_", " "))}</b></p>
+      ${f.analyst_count < 3 ? `<p class="small">With so few analysts this isn't a consensus, so it doesn't count toward the grades.</p>` : ""}
       <p class="muted small">Analysts tend to rate more stocks "buy" than "sell", and targets are often wrong at turning points. Watch whether estimates are rising or falling.</p>`
       : '<p class="muted">No analyst coverage reported.</p>';
 
@@ -874,8 +896,8 @@
           <h1 data-title="${F.esc(d.profile.name)} (${F.esc(d.ticker)})">${starBtn(d.ticker)} ${F.esc(d.profile.name)} <span class="muted">${F.esc(d.ticker)}</span>
             <a class="btn" href="#/portfolio?buy=${encodeURIComponent(d.ticker)}">+ Paper trade</a>
             <a class="btn" href="#/compare?t=${encodeURIComponent(d.ticker)}">Compare</a></h1>
-          <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} today
-            <span class="muted small">at the ${F.date(q.date)} close${d.next_earnings ? `. Next earnings report ${F.date(d.next_earnings)}` : ""}</span></div>
+          <div><span class="price">${F.money(price)}</span> &nbsp;${F.delta(q.change_1d, 2)} ${F.onDay(q.date)}
+            <span class="muted small">at the close${d.next_earnings ? `. Next earnings report ${F.date(d.next_earnings)}` : ""}</span></div>
         </div>
         <div class="returns">
           ${[["1 month", q.change_1m], [F.term("ytd", "YTD"), q.change_ytd], ["1 year", q.change_1y], ["5 years", q.change_5y]].map(([l, v]) =>
@@ -1024,7 +1046,7 @@
     setNav("investors");
     let data;
     try { data = await load("data/funds.json"); }
-    catch { app.innerHTML = "<h1>Superinvestors</h1><p class='muted'>Fund data hasn't been built yet. Run <code>python -m pipeline.build</code>.</p>"; return; }
+    catch { app.innerHTML = failed("the superinvestors' holdings"); return; }
     const tk = (h) => (h.ticker ? link(h.ticker) : "");
     // SEC filings shorten names ("Bank Of Amer Corp"): use our name for stocks on the list, tidy the rest
     const known = Object.fromEntries((await summary()).stocks.map((r) => [r.ticker, r.company]));
@@ -1346,7 +1368,7 @@
   }
 
   // helpers shared with portfolio.js
-  window.SS = { load, summary, link, starBtn };
+  window.SS = { load, summary, link, starBtn, failed };
 
   /** Tables that scroll sideways (mostly on phones) need to be reachable with the keyboard to scroll them. */
   /** Long tables (on Method, Learn and About too) scroll inside their own box instead of widening the page. */
@@ -1406,8 +1428,7 @@
       if (h1 && (ae === document.body || !ae.offsetParent || ae.closest(".nav-more-menu, .more-menu, .nav"))) { h1.tabIndex = -1; h1.focus({ preventScroll: true }); }
     } catch (err) {
       console.error(err);
-      app.innerHTML = `<h1>Couldn't load data</h1><p class="muted">${F.esc(err.message)}</p>
-        <p>If you opened <code>index.html</code> straight from disk, serve the folder instead: <code>python -m http.server -d site</code>.</p>`;
+      app.innerHTML = failed("this page");
     }
   }
   window.addEventListener("hashchange", route);

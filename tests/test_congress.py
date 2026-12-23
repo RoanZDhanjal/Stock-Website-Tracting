@@ -1,10 +1,12 @@
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pytest
 
 from pipeline import congress as C
+from pipeline import quotes
+from pipeline import scan_dates as D
 
 # pdftotext -layout output of an electronic House PTR (trimmed), with a page break mid-transaction.
 HOUSE_TEXT = """
@@ -125,6 +127,26 @@ def test_ticker_map_does_not_guess():
     assert tm.lookup("FHE PRUCIER & GAMBLE COMPANY CMN") == "PG"
 
 
+def test_ticker_map_tells_similar_companies_apart():
+    tm = C.TickerMap([("ZEBRA TECHNOLOGIES CORP", "ZBRA"), ("Zoetis Inc.", "ZTS"), ("NEWS CORP", "NWSA"), ("BALL Corp", "BALL"),
+                      ("ORACLE CORP", "ORCL"), ("VERTEX PHARMACEUTICALS INC / MA", "VRTX"), ("Vertex, Inc.", "VERX"),
+                      ("RH", "RH"), ("CRH PUBLIC LTD CO", "CRH"), ("Compass, Inc.", "COMP"), ("COMPASS GROUP PLC/ADR", "CMPGY"),
+                      ("UBER TECHNOLOGIES, INC", "UBER"), ("BWX Technologies, Inc.", "BWXT"), ("NIKE, Inc.", "NKE"),
+                      ("CARNIVAL CORP LTD", "CCL"), ("TJX COMPANIES INC /DE/", "TJX"), ("DOW INC.", "DOW"), ("LOWES COMPANIES INC", "LOW")])
+    for a in ("ORACLE CORPORATION CMN", "ZEBRA TECHNOLOGIES", "UBER TECHNOLOGIES INC", "ZOETIS INC CMN CLASS A"):
+        assert tm.lookup(a)
+    assert tm.lookup("AKAMA! TECHNOLOGIES, INC. CMN") is None        # not Zebra Technologies
+    assert tm.lookup("NEWS CORPORATION CMNCLASSA") == "NWSA"         # not Zoetis
+    assert tm.lookup("BALLCORPORATIONCMN") == "BALL"                 # not Oracle Corporation
+    assert tm.lookup("VERTEX PHARMACEUTICALS INCORPO CMN") == "VRTX"
+    assert tm.lookup("CRH PUBLIC LIMITED COMPANY CMN") == "CRH" and tm.lookup("ZRH PLC") is None
+    assert tm.lookup("COMPASS GROUP PLC SPONSORED ADR CMN") == "CMPGY" and tm.lookup("COMPASS INC CMN CLASS A") == "COMP"
+    assert tm.lookup("BYWX TECHNOLOGIES INC CMN") == "BWXT"          # not Uber Technologies
+    assert tm.lookup("NIKECLASSBCMNCLASSB") == "NKE" and tm.lookup("CARNIVALCORPORATIONCMN") == "CCL"
+    assert tm.lookup("TIX COMPANIES INC (NEW) CMN") == "TJX"
+    assert tm.lookup("BOW INC CMN") is None                          # too short to guess at
+
+
 
 def test_rematch_fixes_saved_scans():
     tm = C.TickerMap([("BIMINI CAPITAL MANAGEMENT, INC.", "BMNM"), ("NETFLIX INC", "NFLX")])
@@ -141,10 +163,12 @@ def test_classify_scan():
     tm = C.TickerMap([("WALMART INC", "WMT"), ("AT&T INC", "T")])
     rows = [{"asset": a, "ticker": None, "kind": None, "note": ""} for a in (
         "CALL/WMT FLEX EURO PM @ 117.5 EXP 11/06/2026", "UBS AG LINKED TO S&P 500 INDEX",
-        "AT&T INC 5 4% 02/15/2034 USD", "WALMART INC CMN", "ANTHROPIC PBC CMN CLASS A")]
+        "AT&T INC 5 4% 02/15/2034 USD", "WALMART INC CMN", "ANTHROPIC PBC CMN CLASS A", "WALMART INC UNKED TO BASKET OF INDICES",
+        "WALMART FINANCE LLC LINKEDTO S&P SOO", "KANE CNTY ILL CMNTY UNIT SCH DIST", "NORTHERN INTERMED TAX EXEMPT FUND")]
     C.classify_all(rows, tm)
     assert [(r["kind"], r["ticker"]) for r in rows] == [("option", "WMT"), ("other", None), ("bond", None),
-                                                        ("stock", "WMT"), ("other", None)]
+                                                        ("stock", "WMT"), ("other", None), ("other", None),
+                                                        ("other", None), ("bond", None), ("fund", None)]
 
 
 def test_ocr_date_and_owner():
@@ -158,35 +182,163 @@ def test_ocr_date_and_owner():
         ["child", "child", "child", "spouse", "spouse", "spouse", "joint", None]
 
 
-def _grid_page(marks):
-    """A synthetic scan: 21 column lines, a heading row with labels in every amount column, two data rows."""
-    W, H = 2200, 1000
-    ink = np.zeros((H, W), bool)
-    cols = [142, 219, 580, 644, 684, 750, 818, 902, 1016, 1130, 1206, 1280, 1344, 1407, 1468, 1543, 1614, 1696, 1848, 1926, 2103]
-    rows = [300, 360, 424, 488, 552]
-    for y in rows:
-        ink[y:y + 2, cols[0]:cols[-1]] = True
-    for x in cols:
-        ink[rows[0]:rows[-1], x:x + 2] = True
-    for k in range(9, 19):          # heading labels like "$1,001 - $15,000"
-        ink[320:340, cols[k] + 12:cols[k] + 50:3] = True
-    for r, ks in enumerate(marks):
-        top = rows[r + 1]
-        for k in ks:                # an "x": two short diagonals
-            x0, y0 = cols[k] + 20, top + 30
+COLS = [142, 219, 580, 644, 684, 750, 818, 902, 1016, 1130, 1206, 1280, 1344, 1407, 1468, 1543, 1614, 1696, 1848, 1926, 2103]
+
+
+def _write_date(ink, day: date, right: int, bottom: int):
+    """Print a date in the typeface of the scanned pages, 18 px tall, ending at `right`."""
+    for ch, x in zip(day.strftime("%m/%d/%y"), D.CENTRES):
+        shape = D.SHAPES[10 if ch == "/" else int(ch)] > 0.5
+        x0 = int(round(right - D.CENTRES[-1] - 7 + x - 6))
+        ink[bottom - 18:bottom, x0:x0 + 12] |= shape
+
+
+def _grid_page(rows, lines=True):
+    """A synthetic scan: 21 column lines, a heading row with words in every amount column, then one row
+    per (marked columns, trade date, date notified)."""
+    ink = np.zeros((420 + 64 * len(rows), 2200), bool)
+    top, bottom = 300, 360 + 64 * len(rows)
+    for y in [top] + [360 + 64 * k for k in range(len(rows) + 1)]:
+        ink[y:y + 2, COLS[0]:COLS[-1]] = True
+    for x in COLS:
+        ink[top:bottom, x:x + 2] = True
+    for k in range(7, 19):          # headings like "MM/DD/YY" and "$1,001 - $15,000"
+        ink[325:343, COLS[k] + 10:COLS[k] + 56:3] = True
+    for r, (marks, when, notified) in enumerate(rows):
+        low = 360 + 64 * r + 50
+        for k in marks:             # an "x": two short diagonals
+            x0, y0 = COLS[k] + 20, low - 15
             for i in range(14):
                 ink[y0 + i, x0 + i:x0 + i + 3] = True
                 ink[y0 + i, x0 + 13 - i:x0 + 16 - i] = True
+        _write_date(ink, when, COLS[8] - 3, low)
+        _write_date(ink, notified, COLS[9] - 3, low)
     return ink
 
 
-def test_grid_rows_finds_marks_and_skips_headings():
-    rows = C.grid_rows(_grid_page([{2, 9}, {3, 6, 12}]))
-    assert len(rows) >= 2
-    data = [r for r in rows if r["marks"]]
-    assert [sorted(r["marks"]) for r in data] == [[2, 9], [3, 6, 12]]
-    assert len(rows[0]["cols"]) == 21
-    assert C.grid_rows(np.zeros((800, 1500), bool)) == []
+def test_scanned_grid_rows_marks_and_dates():
+    filed = date(2026, 12, 10)
+    want = [({2, 9}, date(2026, 11, 9), date(2026, 12, 2)), ({3, 6, 12}, date(2026, 11, 30), date(2026, 12, 2))]
+    page = _grid_page(want)
+    assert C.grid_cols(page) == pytest.approx(COLS, abs=3)
+    (rows,) = C.find_rows([page])
+    assert [set(r["marks"]) for r in rows] == [m for m, *_ in want]      # and no row for the headings
+    assert C._read_dates(page, rows, (7, 8), "0123456789/", filed) == [(a.isoformat(), b.isoformat()) for _, a, b in want]
+    assert C.find_rows([np.zeros((800, 1500), bool)]) == [[]]
+
+
+def test_every_date_reads_back():
+    filed = date(2026, 3, 9)
+    for back in range(0, 76):
+        day = filed - timedelta(days=back)
+        cell = np.zeros((28, 118), bool)
+        _write_date(cell, day, 112, 23)
+        cell[:, 115:117] = True             # the table's line beside it
+        # nothing trades at a weekend, so a trade date there needs the second reading to agree
+        assert D.read_page([(cell, cell)], filed, lambda row, k: day) == [(day, day)]
+        if day.weekday() < 5:
+            assert D.read_page([(cell, cell)], filed) == [(day, day)]
+
+
+def _form_date(text: str):
+    """A date in the typeface of the House's own form, one or two digits for the month and day."""
+    ink, x = np.zeros((34, 178), bool), 24.0
+    for k, ch in enumerate(text):
+        if ch.isdigit():
+            if k:
+                x += (D.STEP if text[k - 1].isdigit() else D.ACROSS[0])
+            ink[8:26, int(round(x)):int(round(x)) + 12] |= D.FORM_SHAPES[int(ch)] > 0.5
+        else:                                           # a slash
+            for i in range(20):
+                ink[7 + i, int(x + 18 - i * 0.3):int(x + 20 - i * 0.3)] = True
+    return ink
+
+
+def test_dates_on_the_house_form():
+    filed = date(2026, 3, 10)
+    for back in range(0, 76):
+        day = filed - timedelta(days=back)
+        for text in (f"{day:%m/%d/%Y}", f"{day.month}/{day.day}/{day.year}"):
+            far = D.form_distances(_form_date(text), filed)
+            assert int(far.argmin()) == back, text
+
+
+def test_a_page_covers_one_month_of_weekdays():
+    """A 6 that looks like a 5 can't move one trade a month back, or a trade onto a weekend."""
+    filed = date(2026, 7, 6)
+    back = lambda m, d: (filed - date(2026, m, d)).days
+    def far(**days):
+        f = np.full(D.LONGEST + 1, 5.0)
+        for k, v in days.items():
+            f[back(*map(int, k[1:].split("_")))] = v
+        return f
+    told = far(d7_1=0.1)
+    page = [(far(**{f"d6_{d}": 0.1}), told) for d in (1, 2, 3, 4, 5, 8)]
+    page += [(far(d5_29=0.30, d6_29=0.34), told), (far(d6_7=0.30, d6_9=0.32), told), (far(d5_4=0.10, d6_4=0.90), told)]
+    got = [when for when, _ in D.read_page(page, filed, measure=lambda f, _: f)]
+    assert got[-3:] == [date(2026, 6, 29), date(2026, 6, 9), date(2026, 5, 4)]      # a clear late trade stays
+
+
+def test_a_date_that_is_a_near_tie_needs_a_second_reading():
+    filed = date(2026, 7, 6)
+    far = np.full(D.LONGEST + 1, 5.0)
+    far[6], far[37] = 0.30, 0.32                         # 06/30 and 05/30
+    ok = np.ones(len(far), bool)
+    same = np.zeros(len(far))
+    assert D._pick(far, None, ok, same) is None
+    assert D._pick(far, 37, ok, same) == 37 and D._pick(far, 12, ok, same) is None
+    assert D._pick(far, None, np.arange(len(far)) >= 10, same) == 37      # a trade can't be after its notice
+    assert D.read_page([(np.zeros((28, 118), bool),) * 2], filed) == [(None, None)]
+
+
+def test_the_two_paper_forms_are_told_apart():
+    """The second form has fewer columns; read with the first one's layout, every trade came out wrong."""
+    page = _grid_page([({2, 9}, date(2026, 11, 9), date(2026, 12, 2))] * 6)
+    assert C.form_rows(page) == []
+
+
+def test_a_badly_misread_scan_is_not_published():
+    good = {"type": "buy", "lo": 1001, "date": "2026-11-09"}
+    assert C.believable([]) and C.believable([good] * 20)
+    assert not C.believable([good] * 10 + [{**good, "type": "exchange"}] * 10)
+    assert not C.believable([good] * 10 + [{**good, "date": None}] * 5)
+
+
+def test_impossible_and_unreadable_dates_are_not_shown_as_the_trade_date():
+    t = {"owner": "self", "ticker": "SBAC", "asset": "SBA", "kind": "stock", "type": "buy", "lo": 1001, "hi": 15000}
+    slip = C.compact({**t, "date": "2028-02-23", "notified": "2026-12-02"}, "M", "1", "2026-12-22")
+    assert (slip["dt"], slip["wd"], slip["nd"]) == (None, "2028-02-23", "2026-12-02")
+    blur = C.compact({**t, "date": None, "notified": "2026-12-02", "ocr": True}, "M", "1", "2026-12-22")
+    assert blur["dt"] is None and blur["nd"] == "2026-12-02" and "wd" not in blur
+    assert "nd" not in C.compact({**t, "date": "2026-11-20", "notified": "2026-12-02"}, "M", "1", "2026-12-22")
+
+
+def _filing(doc, filed, names, **more):
+    return {"doc": doc, "m": "B", "filed": filed, "trades": [
+        {"dt": "2026-11-0" + n[-1], "o": "self", "t": n[:-1], "a": n, "x": "buy", "lo": 1001} for n in names], **more}
+
+
+def test_corrected_reports_count_once():
+    first = _filing("a", "2026-12-22", ["AA1", "BB2", "CC3", "DD4"])
+    fixed = _filing("b", "2026-12-22", ["AA1", "BB2", "CC3", "DD5"], amendment=True)
+    later = _filing("c", "2026-12-23", ["AA1", "EE1", "EE1", "FF2", "GG3"])
+    assert C.drop_repeats([fixed, later, first]) == 5
+    assert first["trades"] == [] and first["by"] == "b"
+    assert [t["a"] for t in fixed["trades"]] == ["AA1", "BB2", "CC3", "DD5"] and "by" not in fixed
+    assert [t["a"] for t in later["trades"]] == ["EE1", "EE1", "FF2", "GG3"]       # two lots on one day are two trades
+
+
+def test_returns_come_from_batched_prices(monkeypatch):
+    closes = {"SPY": (["2026-11-20", "2026-12-21"], [100.0, 110.0]), "NVDA": (["2026-11-20", "2026-12-21"], [50.0, 60.0])}
+    monkeypatch.setattr(quotes, "daily_closes", lambda symbols: closes)
+    base = {"m": "B", "k": "stock"}
+    rows = [{**base, "t": "NVDA", "dt": "2026-11-22"},                      # a Sunday: Friday's close
+            {**base, "t": "GONE", "dt": "2026-11-20", "r": 0.5, "rs": 0.1},  # no prices today: the last ones stay
+            {**base, "t": "NVDA", "dt": None}]
+    assert C.add_returns(rows) == 1
+    assert (rows[0]["r"], rows[0]["rs"]) == (0.2, 0.1) and rows[1]["r"] == 0.5 and "r" not in rows[2]
+    monkeypatch.setattr(quotes, "daily_closes", lambda symbols: {})
+    assert C.add_returns(rows) == 0 and rows[0]["r"] == 0.2
 
 
 LEGIS = [
@@ -252,3 +404,40 @@ def test_held_members_show_filings_but_no_trades(tmp_path, monkeypatch):
     doc = C.build(today=date(2026, 12, 21), out=out, live_url=None, prices=False)
     assert doc["trades"] == [] and doc["filings"][0]["status"] == "paper"
     assert doc["filings"][0]["v"] != C.PARSER      # read again once the member is no longer held
+
+
+def test_owner_codes_are_told_apart_by_shape():
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.load_default(size=20)
+
+    def cell(code):
+        im = Image.new("L", (76, 40), 255)
+        ImageDraw.Draw(im).text((20, 8), code, fill=0, font=font)
+        return np.array(im) < 128
+    assert [C._owner(cell(c), "=F") for c in ("SP", "DC", "JT")] == ["spouse", "child", "joint"]
+    assert C._owner(np.zeros((40, 76), bool), "sP") == "spouse"        # no clear letters: the text decides
+    assert C._owner(np.zeros((40, 76), bool), "") is None
+
+
+def test_each_stock_page_gets_its_own_small_file(tmp_path):
+    import json
+    (tmp_path / "summary.json").write_text(json.dumps({"stocks": [{"ticker": "NVDA"}, {"ticker": "KO"}]}))
+    (tmp_path / "congress.json").write_text(json.dumps({"updated": "x", "members": [{"id": "A"}, {"id": "B"}], "trades": [
+        {"t": "NVDA", "m": "A"}, {"t": "ZZZ", "m": "B"}, {"m": "B"}]}))
+    (tmp_path / "congress").mkdir()
+    (tmp_path / "congress" / "OLD.json").write_text("{}")
+    assert C.split(tmp_path) == 1
+    assert [p.name for p in (tmp_path / "congress").iterdir()] == ["NVDA.json"]
+    d = json.loads((tmp_path / "congress" / "NVDA.json").read_text())
+    assert d["members"] == [{"id": "A"}] and len(d["trades"]) == 1
+
+
+def test_cache_keeps_the_latest_reading_when_one_has_no_time(tmp_path):
+    """A filing listed but not read has no reading time, and may be in both saved files."""
+    paths = []
+    for k, at in enumerate((None, "2026-12-21T11:11:56+00:00", None)):
+        paths.append(tmp_path / f"{k}.json")
+        paths[-1].write_text(json.dumps({"parser": C.PARSER, "members": [], "filings": [{"doc": "1", "m": "A", "read_at": at, "v": C.PARSER}],
+                                         "trades": [{"m": "A", "d": "1", "a": str(k)}]}))
+    cache = C.load_cache(paths)
+    assert [t["a"] for t in cache["1"]["trades"]] == ["1"]

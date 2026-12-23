@@ -71,3 +71,17 @@ test("seats", () => {
   assert.equal(C.seat({ chamber: "senate", party: "?", state: "" }), " senator");
   assert.equal(C.daysBefore("2026-12-21", 90), "2026-09-22");
 });
+
+test("a trade without a readable date says so instead of showing a wrong one", () => {
+  assert.deepEqual(C.when({ dt: "2026-10-02" }), { text: "Oct 2, 2026", known: true });
+  assert.equal(C.when({ dt: null, wd: "2028-02-23" }).text, "Form says Feb 23, 2028");
+  assert.equal(C.when({ dt: null, ocr: true }).text, "Date not readable");
+  assert.equal(C.when({ dt: null }).text, "No date given");
+});
+
+test("reports say what couldn't be read or was replaced", () => {
+  assert.equal(C.filingNote({ status: "read", n: 1 }), "1 trade");
+  assert.equal(C.filingNote({ status: "read", n: 1276, gaps: { pages: 1, rows: 12 } }), "1,276 trades, 1 page and 12 lines not readable");
+  assert.equal(C.filingNote({ status: "read", n: 0, by: "x" }), "replaced by a corrected report");
+  assert.match(C.filingNote({ status: "paper", n: 0 }), /paper/);
+});

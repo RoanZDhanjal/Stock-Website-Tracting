@@ -14,10 +14,16 @@
     return a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);  // swap
   }
 
+  /** Names people use that aren't in the company's own name. */
+  const NICKNAMES = { GOOGL: "google youtube", META: "facebook instagram whatsapp", KO: "coke", BRK: "warren buffett geico", "BRK-B": "warren buffett geico",
+    MCD: "mcdonalds", PG: "p&g tide pampers", JNJ: "j&j", AMZN: "aws", MSFT: "xbox windows azure linkedin", TSM: "tsmc", BAC: "bofa", JPM: "chase jp morgan",
+    LLY: "lilly", AAPL: "iphone", DIS: "espn", CRM: "slack", SQ: "square cash app", XYZ: "square cash app", GE: "general electric", IBM: "big blue",
+    HD: "homedepot", V: "visa", XOM: "exxon mobil", T: "att", VZ: "verizon", SPY: "s&p sp500 index", QQQ: "nasdaq" };
+
   /** Score one stock against the query; 0 means no match. */
   function score(r, q) {
-    const t = r.ticker.toLowerCase(), name = norm(r.company + " " + (r.name || "")), words = name.split(" ");
-    if (t === q) return 100;
+    const t = r.ticker.toLowerCase(), name = norm(r.company + " " + (r.name || "") + " " + (NICKNAMES[r.ticker] || "")), words = name.split(" ");
+    if (t === q || t.replace(/[^a-z0-9]/g, "") === q.replace(/ /g, "")) return 100;     // "BRK.B", "brkb" and "BRK-B"
     if (t.startsWith(q)) return 80 - (t.length - q.length);
     if (words.some((w) => w.startsWith(q))) return 60;
     if (name.includes(q)) return 50;
@@ -31,7 +37,7 @@
     const q = norm(query);
     if (!q) return [];
     return stocks.map((r) => [score(r, q), r]).filter(([s]) => s > 0)
-      .sort((a, b) => b[0] - a[0] || (b[1].market_cap || 0) - (a[1].market_cap || 0))
+      .sort((a, b) => b[0] - a[0] || !!a[1].extra - !!b[1].extra || (b[1].market_cap || 0) - (a[1].market_cap || 0))
       .slice(0, limit).map(([, r]) => r);
   }
 
@@ -58,7 +64,7 @@
       list.innerHTML = items.length
         ? items.map((r, i) => `<li role="option" id="${o.prefix}${i}" aria-selected="false" data-t="${esc(r.ticker)}">
             <b>${esc(r.ticker)}</b> <span class="sr-co">${esc(r.company)}</span><span class="sr-cat">${esc(r.category)}</span></li>`).join("")
-        : `<li class="sr-none">No stock on the list matches "${esc(q)}". Press Enter to search the screener.</li>`;
+        : `<li class="sr-none">StockScope doesn't cover "${esc(q)}". Try another name, or <a href="#/screener?risk=any">see every stock it researches</a>.</li>`;
       list.hidden = false;
       input.setAttribute("aria-expanded", "true");
       mark(items.length ? 0 : -1);
@@ -79,10 +85,11 @@
       const q = input.value.trim();
       if (!q) return;
       const hit = items[active] || items[0];
-      go(hit ? `#/stock/${encodeURIComponent(hit.ticker)}` : `#/screener?q=${encodeURIComponent(q)}`);
+      if (hit) go(`#/stock/${encodeURIComponent(hit.ticker)}`);
+      else update();      // the list says it isn't covered
     });
     list.addEventListener("mousedown", (e) => e.preventDefault());   // keep focus in the box while clicking
-    list.addEventListener("click", (e) => { const o = e.target.closest("[data-t]"); if (o) go(`#/stock/${encodeURIComponent(o.dataset.t)}`); });
+    list.addEventListener("click", (e) => { if (e.target.closest("a")) { close(); input.value = ""; return; } const o = e.target.closest("[data-t]"); if (o) go(`#/stock/${encodeURIComponent(o.dataset.t)}`); });
     input.addEventListener("blur", () => setTimeout(close, 100));
     if (o.slash) document.addEventListener("keydown", (e) => {
       if (e.key === "/" && !e.ctrlKey && !e.metaKey && !/^(input|textarea|select)$/i.test(document.activeElement?.tagName || "") && !document.activeElement?.isContentEditable) {

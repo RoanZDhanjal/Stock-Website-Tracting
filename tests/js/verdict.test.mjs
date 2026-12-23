@@ -45,3 +45,9 @@ test("reads a stock page's data file", () => {
   assert.equal(v.headline, "Fast growth, but it's expensive.");
   assert.equal(v.detail, "Medium risk (4.0 of 10), and the price trend is mixed (timing signal: Wait).");
 });
+
+test("a company without profits is cheap for its sales, not for what it earns", () => {
+  assert.equal(V.summarize({ grades: { value: "A" }, makes_profit: false }).headline, "A low price for its sales, with no weak grades.");
+  assert.equal(V.fromStock({ grades: { factors: { value: { grade: "A" } } }, fundamentals: { forward_pe: -34.3 } }).headline, "A low price for its sales, with no weak grades.");
+  assert.equal(V.fromStock({ grades: { factors: { value: { grade: "A" } } }, fundamentals: { forward_pe: 7 } }).headline, "A low price for what it earns, with no weak grades.");
+});

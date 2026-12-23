@@ -145,7 +145,7 @@ window.METHOD_HTML = `
     (A+ is the 92nd percentile or above, F is below the 10th). A sector needs at least 8 stocks reporting a metric to be graded against itself;
     otherwise that metric is ranked against the whole list. Each stock page says which comparison was used.</p>
   <table><thead><tr><th>Factor</th><th>Metrics (better is…)</th><th>Weight</th></tr></thead><tbody>
-    <tr><td>Value</td><td>Forward P/E (lower), price/sales (lower), PEG (lower), analyst target upside (higher). Negative ratios from losses are ignored.</td><td>15%</td></tr>
+    <tr><td>Value</td><td>Forward P/E (lower), price/sales (lower), PEG (lower), analyst target upside (higher). Negative ratios from losses are ignored. Analysts' targets and forecast changes count only when 3 or more analysts follow the stock, and a company with neither expected profits nor sales gets no value grade.</td><td>15%</td></tr>
     <tr><td>Growth</td><td>Revenue growth, earnings growth (latest quarter vs a year ago), projected growth from the research list (all higher)</td><td>20%</td></tr>
     <tr><td>Profitability</td><td>Gross, operating and net margin, return on equity, free-cash-flow margin (all higher)</td><td>20%</td></tr>
     <tr><td>Momentum</td><td>3-, 6- and 12-month price change, distance above the 200-day average (all higher)</td><td>15%</td></tr>

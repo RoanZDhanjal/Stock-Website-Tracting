@@ -41,7 +41,7 @@
     const on = (k) => !window.Prefs || Prefs.alertOn(k);
     if (on("stops")) for (const h of held) {
       const t = h.t, r = rows[t];
-      if (!r) continue;
+      if (!r || r.ended) continue;
       const base = { ticker: t, company: r.company, noLink: !researched.has(t) };
       if (h.stop && r.price <= h.stop)
         out.push({ ...base, severity: "critical", title: "Below your stop-loss", detail: `${F.money(r.price)} vs stop ${F.money(h.stop)} in "${h.portfolio}". Time to apply your exit rule.` });

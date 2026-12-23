@@ -24,11 +24,12 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
 
-from . import alerts, congress, ratings, sheet, topfunds
+from . import alerts, congress, quotes, ratings, sheet, topfunds
 from .stock_risk import data as yfdata
 from .stock_risk import investors, metrics, timing
 from .stock_risk.scoring import TOLERANCE, Fundamentals, score
@@ -127,19 +128,25 @@ def load_extra(path: Path = EXTRA, skip: set[str] = frozenset()) -> list[dict]:
     return out
 
 
-def build_extra_prices(rows: list[dict], workers: int = 4) -> tuple[list[dict], list[dict]]:
+def build_extra_prices(rows: list[dict], workers: int = 4, lost: set[str] = frozenset(),
+                       as_of: pd.Timestamp | None = None) -> tuple[list[dict], list[dict]]:
     """Write site/data/prices/<T>.json (5 years of closes) and return (summary entries, errors)."""
     (OUT / "prices").mkdir(parents=True, exist_ok=True)
 
     def work(r):
         try:
-            p = yfdata.fetch_prices(r["ticker"], f"{CHART_YEARS}y")
+            p = yfdata.fetch_prices(r["ticker"], f"{CHART_YEARS}y", lost)
         except Exception as e:
             return r, None, str(e)
         with open(OUT / "prices" / f"{r['ticker']}.json", "w") as fh:
             json.dump({**r, "dates": [d.strftime("%Y-%m-%d") for d in p.index], "close": [num(v, 2) for v in p.values]},
                       fh, separators=(",", ":"))
-        return r, {**r, "price": num(p.iloc[-1], 2), "change_1d": pct_change(p, 1)}, None
+        entry = {**r, "price": num(p.iloc[-1], 2), "change_1d": pct_change(p, 1)}
+        try:
+            still_trades(p, as_of)
+        except Ended as e:      # kept at its last price for the paper portfolios that hold it
+            entry.update(change_1d=None, ended=e.day)
+        return r, entry, None
 
     done, errors = [], []
     with ThreadPoolExecutor(max_workers=workers) as pool:
@@ -150,6 +157,20 @@ def build_extra_prices(rows: list[dict], workers: int = 4) -> tuple[list[dict], 
                 errors.append({"ticker": r["ticker"], "error": err})
                 print(f"  {r['ticker']}: skipped ({err})", file=sys.stderr)
     return done, errors
+
+
+class Ended(ValueError):
+    """The stock stopped trading: it was bought, merged or delisted."""
+
+    def __init__(self, day: str):
+        super().__init__(f"no longer trades: last price {day}")
+        self.day = day
+
+
+def still_trades(prices: pd.Series, as_of: pd.Timestamp | None) -> None:
+    """Refuse a stock whose prices stopped over a week ago."""
+    if as_of is not None and prices.index[-1] < as_of - timedelta(days=7):
+        raise Ended(str(prices.index[-1].date()))
 
 
 def name_key(name: str) -> tuple[str, ...]:
@@ -180,6 +201,54 @@ def fetch_info(ticker: str) -> dict:
     return {}
 
 
+@lru_cache(maxsize=None)
+def fx_rate(code: str, into: str = "USD") -> float | None:
+    """What one unit of a currency is worth in another."""
+    pair = f"{code}{into}=X"
+    try:
+        return quotes.daily_closes([pair], "5d")[pair][1][-1]
+    except (KeyError, IndexError):
+        return None
+
+
+def in_share_currency(info: dict, rate=fx_rate) -> dict:
+    """Yahoo's facts with the company's accounts in the currency its shares trade in. Yahoo leaves them as
+    reported and divides one by the other: TSMC's value in dollars over sales in Taiwan dollars made its
+    shares look 30 times cheaper than they are."""
+    shares, books = info.get("currency"), info.get("financialCurrency")
+    if not shares or not books or shares == books:
+        return info
+    k, out = rate(books, shares), dict(info)
+    for key in ("totalRevenue", "freeCashflow", "ebitda", "totalDebt", "totalCash"):
+        out[key] = info[key] * k if k and info.get(key) is not None else None
+    cap, sales, ebitda = info.get("marketCap"), out["totalRevenue"], out["ebitda"]
+    out["priceToSalesTrailing12Months"] = cap / sales if cap and sales else None
+    out["enterpriseToEbitda"] = ((cap + (out["totalDebt"] or 0) - (out["totalCash"] or 0)) / ebitda
+                                 if cap and ebitda and ebitda > 0 else None)
+    out["priceToBook"] = None           # its own currency isn't stated
+    return out
+
+
+def eps_in_share_currency(f: dict, info: dict, rate=fx_rate) -> dict:
+    """The analysts' profit estimates in the share's currency too. Yahoo converts some companies' and not
+    others', so compare with its forward earnings per share, which is always converted."""
+    shares, books, eps, fwd = info.get("currency"), info.get("financialCurrency"), f.get("eps_estimate"), info.get("forwardEps")
+    if not shares or not books or shares == books or not eps or not fwd:
+        return f
+    k = rate(books, shares)
+    if k and abs(fwd / eps - k) < abs(fwd / eps - 1):
+        for key in ("eps_estimate", "eps_estimate_7d"):
+            f[key] = num(f[key] * k, 2) if f.get(key) is not None else None
+    return f
+
+
+def margin(x):
+    """A share of sales, or None where Yahoo has no answer: it gives 0 to companies without sales, and over
+    100% when the sales are too small to divide by (NuScale: 9,099%)."""
+    x = num(x)
+    return x if x and x <= 1 else None
+
+
 def fundamentals_from_info(info: dict, ticker: str) -> dict:
     de = info.get("debtToEquity")
     revenue = info.get("totalRevenue")
@@ -204,13 +273,13 @@ def fundamentals_from_info(info: dict, ticker: str) -> dict:
         "ev_to_ebitda": num(info.get("enterpriseToEbitda"), 2),
         "revenue_growth": num(info.get("revenueGrowth")),
         "earnings_growth": num(info.get("earningsGrowth")),
-        "gross_margin": num(info.get("grossMargins")),
-        "operating_margin": num(info.get("operatingMargins")),
-        "profit_margin": num(info.get("profitMargins")),
+        "gross_margin": margin(info.get("grossMargins")),
+        "operating_margin": margin(info.get("operatingMargins")),
+        "profit_margin": margin(info.get("profitMargins")),
         "roe": num(info.get("returnOnEquity")),
-        "fcf": fcf,
+        "fcf": num(fcf, 0),
         "fcf_margin": num(fcf / revenue) if fcf and revenue else None,
-        "revenue": revenue,
+        "revenue": num(revenue, 0),
         "debt_to_equity": num(de / 100) if de is not None else None,   # Yahoo reports a percent
         "current_ratio": num(info.get("currentRatio"), 2),
         "dividend_yield": num(div / 100) if div is not None else None,   # yfinance reports a percent
@@ -287,16 +356,16 @@ def _ok(x) -> bool:
         return False
 
 
-def previous_alerts(ticker: str) -> list[dict]:
-    """Alerts in the stock's last published data (the live site), so estimate alerts carry over."""
+def published(ticker: str) -> dict:
+    """The stock's data as the live site has it, or {}."""
     import urllib.request
     try:
         url = f"{SITE_URL}/data/stocks/{ticker}.json"
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "StockScope-build"}),
                                     timeout=15) as r:
-            return json.loads(r.read()).get("alerts") or []
+            return json.loads(r.read())
     except Exception:
-        return []
+        return {}
 
 
 def estimate_revisions(ticker: str) -> dict:
@@ -348,13 +417,21 @@ def next_earnings(ticker: str):
     return future[0] if future else None
 
 
-def analyse_stock(row: dict, market: pd.Series) -> dict:
+def analyse_stock(row: dict, market: pd.Series, lost: set[str] = frozenset()) -> dict:
     t = row["ticker"]
-    ohlc = yfdata.fetch_history(t, f"{BACKTEST_YEARS}y")
+    ohlc = yfdata.fetch_history(t, f"{BACKTEST_YEARS}y", lost)
     prices = ohlc["Close"]
-    info = fetch_info(t)
-    f = fundamentals_from_info(info, t)
-    f.update(estimate_revisions(t))
+    still_trades(prices, market.index[-1])
+    before = published(t)
+    info = in_share_currency(fetch_info(t))
+    facts_date = str(datetime.now(timezone.utc).date())
+    if info.get("marketCap") or not before.get("facts_date"):
+        f = fundamentals_from_info(info, t)
+        f.update(eps_in_share_currency(estimate_revisions(t), info))
+    else:       # Yahoo limits how often it can be asked: keep the last facts it gave
+        f, facts_date = {**before["profile"], **before["fundamentals"]}, before["facts_date"]
+        target = f.get("analyst_target_mean")
+        f["analyst_upside"] = num(target / prices.iloc[-1] - 1) if target else None
     fund = Fundamentals(name=f["name"], sector=row["sector"], pe_ratio=f["trailing_pe"],
                         debt_to_equity=f["debt_to_equity"], profit_margin=f["profit_margin"],
                         revenue_growth=f["revenue_growth"], market_cap=f["market_cap"])
@@ -381,7 +458,7 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
     insiders = insider_summary(t)
     if hist:
         evts = evts + alerts.insider_events(insiders, hist[0]["date"])
-    evts = sorted(evts + alerts.estimate_events(f, str(prices.index[-1].date()), previous_alerts(t)),
+    evts = sorted(evts + alerts.estimate_events(f, str(prices.index[-1].date()), before.get("alerts") or []),
                   key=lambda e: e["date"], reverse=True)
 
     sma200 = timing.sma(prices, 200).iloc[-1]
@@ -402,6 +479,7 @@ def analyse_stock(row: dict, market: pd.Series) -> dict:
     return {
         "ticker": t,
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+        "facts_date": facts_date,       # when Yahoo last gave this company's facts
         "sheet": {k: row.get(k) for k in ("category", "company", "size", "sector", "driver", "projected_growth",
                                           "metric", "forecast_period", "thesis", "main_risk", "source", "source_date")},
         "profile": {k: f[k] for k in ("name", "industry", "yahoo_sector", "country", "website", "employees", "summary")},
@@ -441,16 +519,18 @@ def chart_history(ohlc: pd.DataFrame) -> dict:
 
 def grade_inputs(s: dict) -> dict:
     f, q = s["fundamentals"], s["quote"]
+    followed = (f["analyst_count"] or 0) >= 3       # one or two analysts aren't a consensus
     return {
         "forward_pe": f["forward_pe"], "price_to_sales": f["price_to_sales"], "peg": f["peg"],
-        "analyst_upside": f["analyst_upside"], "revenue_growth": f["revenue_growth"],
+        "analyst_upside": f["analyst_upside"] if followed else None,
+        "revenue_growth": f["revenue_growth"],
         "earnings_growth": f["earnings_growth"], "projected_growth": s["sheet"]["projected_growth"],
         "gross_margin": f["gross_margin"], "operating_margin": f["operating_margin"],
         "profit_margin": f["profit_margin"], "roe": f["roe"], "fcf_margin": f["fcf_margin"],
         "change_3m": q["change_3m"], "change_6m": q["change_6m"], "change_1y": q["change_1y"],
         "vs_sma200": q["vs_sma200"], "risk_score": s["risk"]["score"], "debt_to_equity": f["debt_to_equity"],
-        "eps_rev_30d": f.get("eps_rev_30d"), "eps_rev_90d": f.get("eps_rev_90d"),
-        "eps_rev_breadth": f.get("eps_rev_breadth"), "short_pct_float": f.get("short_pct_float"),
+        **{k: f.get(k) if followed else None for k in ("eps_rev_30d", "eps_rev_90d", "eps_rev_breadth")},
+        "short_pct_float": f.get("short_pct_float"),
     }
 
 
@@ -464,6 +544,11 @@ def signal_since(hist: list[dict]) -> tuple[str | None, str | None]:
             since, prev = b["date"], a["action"]
             break
     return prev, since
+
+
+def makes_profit(f: dict) -> bool:
+    """Whether the company earns money, or is expected to next year."""
+    return any((f.get(k) or 0) > 0 for k in ("trailing_pe", "forward_pe"))
 
 
 def summary_row(s: dict) -> dict:
@@ -484,6 +569,7 @@ def summary_row(s: dict) -> dict:
         "signal_prev": prev, "signal_since": since,
         "quant": s["grades"]["quant"], "label": s["grades"]["label"],
         "grades": {k: v["grade"] for k, v in s["grades"]["factors"].items()},
+        "makes_profit": makes_profit(f), "facts_date": s["facts_date"],
         "insider_buys": s["insiders"]["buys"], "next_earnings": s["next_earnings"],
         "funds": [h["fund"] for h in s.get("famous_funds", [])],
         "spark": [v for v in s["history"]["close"][-63:]],
@@ -590,10 +676,13 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
     (OUT / "stocks").mkdir(parents=True, exist_ok=True)
 
     print("Benchmarks...")
-    market = yfdata.fetch_prices("SPY", "5y")
+    lost = yfdata.lost_days()
+    if lost:
+        print(f"Yahoo's daily prices leave out {', '.join(sorted(lost))}: using its hourly prices for those days.")
+    market = yfdata.fetch_prices("SPY", "5y", lost)
     bench, bench_history = [], {}
     for t, label in BENCHMARKS.items():
-        p = market if t == "SPY" else yfdata.fetch_prices(t, "5y")
+        p = market if t == "SPY" else yfdata.fetch_prices(t, "5y", lost)
         bench.append({"ticker": t, "name": label, "price": num(p.iloc[-1], 2),
                       "change_1d": pct_change(p, 1), "change_ytd": ytd_change(p), "change_1y": pct_change(p, 252),
                       "spark": [num(v, 2) for v in p.values[-63:]]})
@@ -604,11 +693,14 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
         json.dump(bench_history, fh, separators=(",", ":"))
 
     print(f"Analysing {len(rows)} stocks...")
-    stocks, errors = {}, []
+    stocks, errors, ended = {}, [], []
 
     def work(r):
         try:
-            return r["ticker"], analyse_stock(r, market), None
+            return r["ticker"], analyse_stock(r, market, lost), None
+        except Ended as e:
+            ended.append({"ticker": r["ticker"], "name": r["company"], "kind": "stock"})
+            return r["ticker"], None, str(e)
         except Exception as e:
             return r["ticker"], None, str(e)
 
@@ -645,8 +737,9 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
     extra, extra_errors = [], []
     if with_extra:
         todo = load_extra(skip=set(stocks) | set(BENCHMARKS))
+        todo += [r for r in ended if r["ticker"] not in {x["ticker"] for x in todo}]
         print(f"Price history for {len(todo)} extra tickers...")
-        extra, extra_errors = build_extra_prices(todo, workers)
+        extra, extra_errors = build_extra_prices(todo, workers, lost, market.index[-1])
 
     as_of = str(market.index[-1].date())
     summary = {
@@ -676,6 +769,7 @@ def build(only: list[str] | None = None, with_funds: bool = True, workers: int =
     if with_congress:
         try:   # nor must the Congress trades
             congress.build(extra_names=[(s["profile"]["name"], s["ticker"]) for s in ranked if s["profile"].get("name")])
+            congress.split(OUT)
         except Exception as e:
             print(f"Congress trades skipped: {e}", file=sys.stderr)
     print(f"Done: {len(stocks)} stocks, {len(errors)} skipped, {len(extra)} extra tickers "
