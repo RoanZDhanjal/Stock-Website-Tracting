@@ -1,5 +1,5 @@
 /* Daytime prices. The daily build (pipeline/build.py) writes closing prices with the grades; a second GitHub job
-   (.github/workflows/quotes.yml) fetches the latest prices every 15 minutes or so while the market is open and puts them
+   (.github/workflows/quotes.yml) keeps fetching the latest prices while the market is open and puts them
    in one small file, SITE.quotes. This lays them over the summary, so every page shows them and says what time they are
    from. Grades, risk and timing signals stay as built: they are defined on closing prices.
    If the file can't be read, or is no newer than the build, pages show the closing prices. */

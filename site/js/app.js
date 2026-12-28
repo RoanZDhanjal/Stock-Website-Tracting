@@ -88,7 +88,7 @@
   window.Search.init(() => summary().then(searchList));
   const footer = () => summary().then((s) => {
     document.getElementById("footer-meta").textContent =
-      `${Live.stamp(s)}. Prices update about every 15 to 45 minutes while the market is open; grades and signals update every weekday evening${s.price_day > s.as_of ? ` (now from the ${F.date(s.as_of, true)} close)` : ""}. Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
+      `${Live.stamp(s)}. Prices update through the trading day, with a delay; grades and signals update every weekday evening${s.price_day > s.as_of ? ` (now from the ${F.date(s.as_of, true)} close)` : ""}. Sources: Yahoo Finance via yfinance, SEC EDGAR filings, and StockScope's research list (sources cited on each stock page).`;
   }).catch(() => {});
   footer();
 

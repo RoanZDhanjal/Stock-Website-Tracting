@@ -1,12 +1,10 @@
 """Prices for many stocks at once, from the small endpoint behind Yahoo's own list pages.
 
-    python -m pipeline.quotes out/quotes.json          # daytime prices; does nothing while the market is shut
-    python -m pipeline.quotes out/quotes.json --now    # whatever the time
+    python -m pipeline.quotes out/quotes.json          # write the latest prices once
 
 One request covers 20 stocks, so 1,500 take about 75 requests, where asking stock by stock gets
-refused for asking too often. .github/workflows/quotes.yml runs this every 15 minutes in market hours and puts
-the file on the repository's "quotes" branch, where the site's pages pick it up (site/js/live.js). Grades and
-timing signals are not touched: they come from the daily build and use closing prices."""
+refused for asking too often. pipeline/daytime.py uses this all through the trading day. Grades and timing signals
+are not touched: they come from the daily build and use closing prices."""
 
 import argparse
 import csv
@@ -27,6 +25,7 @@ from zoneinfo import ZoneInfo
 HOSTS = ("https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com")
 BATCH = 20                      # it refuses more
 NY = ZoneInfo("America/New_York")
+CLOSED = clock(16, 10)          # New York time by which the day's closing prices are in
 SITE_URL = os.environ.get("STOCKSCOPE_SITE_URL", "https://roanzdhanjal.github.io/Stock-Website-Tracting").rstrip("/")
 WATCHLIST = Path(__file__).resolve().parent.parent / "data" / "watchlist.csv"
 INDEX_FUNDS = ["SPY", "QQQ", "DIA", "IWM"]
@@ -61,11 +60,11 @@ def _series(v: dict) -> list[tuple[datetime, float]]:
     return [(datetime.fromtimestamp(t, NY), p) for t, p in zip(v["timestamp"], v.get("close") or []) if p]
 
 
-def daily_closes(symbols: list[str], span: str = "2y") -> dict[str, tuple[list[str], list[float]]]:
-    """{symbol: (days, closes)}, oldest first, adjusted for splits but not for dividends."""
-    out = {}
+def daily_closes(symbols: list[str], span: str = "2y", now: datetime | None = None) -> dict[str, tuple[list[str], list[float]]]:
+    """{symbol: (days, closes)}, oldest first, adjusted for splits but not for dividends. Today counts once it has closed."""
+    out, now = {}, now or datetime.now(NY)
     for s, v in many(symbols, "1d", span).items():
-        rows = {t.date().isoformat(): p for t, p in _series(v)}
+        rows = {t.date().isoformat(): p for t, p in _series(v) if t.date() < now.date() or now.time() >= CLOSED}
         if rows:
             out[s] = (list(rows), list(rows.values()))
     return out
@@ -119,24 +118,24 @@ def trouble(snap: dict, asked: int) -> str | None:
     return f"the typical stock moved {move:.0%}" if move > 0.15 else None
 
 
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Write the latest prices for the site.")
-    ap.add_argument("out", type=Path)
-    ap.add_argument("--now", action="store_true", help="also outside market hours")
-    a = ap.parse_args(argv)
-    now = datetime.now(NY)
-    if not a.now and not (now.weekday() < 5 and clock(9, 35) <= now.time() <= clock(18)):
-        print("The market is shut; nothing to do.")
-        return 0
+def update(out: Path, now: datetime) -> dict | None:
+    """Fetch the latest prices and write them to `out`. Returns them, or None if they can't be trusted."""
     asked = symbols()
     snap = snapshot(many(asked, "5m", "1d"), now)
     why = trouble(snap, len(asked))
     if why:         # the pages keep the last prices, which say what time they are from
-        print(f"{'::warning::' if os.environ.get('GITHUB_ACTIONS') else ''}Prices not updated: {why}")
-        return 0
-    a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text(json.dumps(snap, separators=(",", ":")) + "\n")
-    print(f"{len(snap['q'])} of {len(asked)} prices, {snap['at']}, market {'open' if snap['open'] else 'shut'}")
+        print(f"{'::warning::' if os.environ.get('GITHUB_ACTIONS') else ''}Prices not updated: {why}", flush=True)
+        return None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(snap, separators=(",", ":")) + "\n")
+    print(f"{len(snap['q'])} of {len(asked)} prices, {snap['at']}, market {'open' if snap['open'] else 'shut'}", flush=True)
+    return snap
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Write the latest prices for the site.")
+    ap.add_argument("out", type=Path)
+    update(ap.parse_args(argv).out, datetime.now(NY))
     return 0
 
 

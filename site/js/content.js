@@ -135,7 +135,7 @@ window.METHOD_HTML = `
   <ul>
     <li><b>The stock list</b> is StockScope's 2026-2027 high-growth research list (a Google Sheet the build reads each day): about 90 companies in a dozen categories, each with a growth driver,
       a forecast, the main risk and the source (TIKR, Zacks, Morningstar, Motley Fool, U.S. News, Simply Wall St and others).</li>
-    <li><b>Prices and fundamentals</b> come from Yahoo Finance through the free <code>yfinance</code> library. Prices update about every 15 to 45 minutes while the market is open, and pages say what time they are from.
+    <li><b>Prices and fundamentals</b> come from Yahoo Finance through the free <code>yfinance</code> library. Prices update through the trading day. They are delayed, so pages say what time they are from.
       Everything calculated from them (grades, risk, timing signals, alerts) uses closing prices and updates once, each weekday evening.</li>
     <li><b>Fund holdings</b> come from SEC EDGAR 13F filings for 13 well-known funds.</li>
     <li><b>Paper portfolios</b> can also use about 175 popular stocks and ETFs (price history only, no ratings), listed in <code>data/extra_tickers.csv</code>.</li>

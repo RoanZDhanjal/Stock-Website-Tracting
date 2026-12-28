@@ -25,6 +25,8 @@ import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 
+from .stock_risk import data as yfdata
+
 ROOT = Path(__file__).resolve().parent.parent
 UNIVERSE = ROOT / "data" / "fund_universe.csv"
 WEEKS = ROOT / "data" / "fund_weeks"
@@ -233,7 +235,7 @@ def _safe(fn, t):
 
 
 def price_stats(tickers: list[str]) -> dict:
-    """Latest price, 1-day / YTD / 1-year return, yearly volatility and worst drop over the past year."""
+    """Latest closing price, 1-day / YTD / 1-year return, yearly volatility and worst drop over the past year."""
     import yfinance as yf
     if not tickers:
         return {}
@@ -242,7 +244,7 @@ def price_stats(tickers: list[str]) -> dict:
         df = df.to_frame(sorted(set(tickers))[0])
     out = {}
     for t in df.columns:
-        s = df[t].dropna()
+        s = yfdata.finished(df[t].dropna())
         if len(s) < 30:
             continue
         last = float(s.iloc[-1])

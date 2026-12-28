@@ -170,11 +170,12 @@ The workflow in `.github/workflows/update-site.yml` rebuilds the data every week
 market closes, checks it (`pipeline/check.py`) and deploys `site/` to GitHub Pages. If the check
 finds something wrong, the site keeps its last good version and GitHub emails you.
 
-A second workflow, `.github/workflows/quotes.yml`, fetches the latest prices about every 15 minutes
-while the market is open (`pipeline/quotes.py`) and puts them on the `quotes` branch, which holds only
+A second workflow, `.github/workflows/quotes.yml`, starts each morning and fetches the latest prices every
+5 minutes until the market shuts (`pipeline/daytime.py`). It puts them on the `quotes` branch, which holds only
 that file. The pages read it from there (`site/js/live.js`; the address is `quotes` in `window.SITE`).
-GitHub often starts these runs late, so expect prices to be 15 to 45 minutes old. Grades and signals
-always use closing prices.
+GitHub's timer often starts runs late, and some days not at all, so there are several spare start times. If prices
+still aren't updating, start the day's run by hand: **Actions → Daytime prices → Run workflow**. Grades and
+signals always use closing prices.
 
 To turn it on:
 

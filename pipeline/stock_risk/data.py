@@ -3,15 +3,12 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime, time
-from zoneinfo import ZoneInfo
+from datetime import datetime
 
 import pandas as pd
 
+from ..quotes import CLOSED, NY
 from .scoring import Fundamentals
-
-NY = ZoneInfo("America/New_York")
-CLOSED = time(16, 10)       # New York time by which the day's closing prices are in
 
 
 COLUMNS = ["Open", "High", "Low", "Close", "Volume"]

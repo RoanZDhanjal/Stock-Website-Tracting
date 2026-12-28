@@ -1,40 +1,37 @@
 name: Daytime prices
 
-# Every 15 minutes in market hours: fetch the latest prices and put them on the "quotes" branch, which only ever
-# holds that one file. The site's pages read it from there. GitHub often starts these runs late, so prices are
-# usually 15 to 45 minutes old. Grades and signals come from the daily build (update-site.yml).
+# One run starts each morning, waits for the market to open, and then puts the latest prices on the "quotes" branch every
+# 5 minutes until it shuts (pipeline/daytime.py). The branch only ever holds that one file; the site's pages read it from
+# there. Grades and signals come from the daily build (update-site.yml).
 
 on:
   schedule:
-    - cron: "5,20,35,50 13-21 * * 1-5"   # covers 9:30am to 4pm New York time, summer and winter
+    # GitHub often starts these late and sometimes skips them, so most are spares: a run stops at once if an earlier one
+    # is still going. The market opens at 13:30 UTC in summer and 14:30 in winter.
+    - cron: "52 12 * * 1-5"
+    - cron: "22,52 13,14 * * 1-5"
+    - cron: "52 15-20 * * 1-5"
   workflow_dispatch:                       # "Run workflow" button
   push:
     branches: [main]
-    paths: [pipeline/quotes.py, .github/workflows/quotes.yml]
+    paths: [pipeline/daytime.py, pipeline/quotes.py, .github/workflows/quotes.yml]
 
 permissions:
+  actions: read
   contents: write
-
-concurrency:
-  group: quotes
-  cancel-in-progress: false
 
 jobs:
   prices:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 1                      # one after the other: GitHub stops a job after 6 hours, a market day is 6.5
+      matrix:
+        part: [1, 2]
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
-      - name: Fetch prices
-        run: python3 -m pipeline.quotes out/quotes.json ${{ github.event_name != 'schedule' && '--now' || '' }}
-      - name: Publish them on the quotes branch
-        run: |
-          [ -f out/quotes.json ] || exit 0
-          if git fetch -q --depth=1 origin quotes 2>/dev/null && git show FETCH_HEAD:quotes.json | cmp -s - out/quotes.json; then
-            echo "Nothing new."; exit 0
-          fi
-          file=$(git hash-object -w out/quotes.json)
-          tree=$(printf '100644 blob %s\tquotes.json\n' "$file" | git mktree)
-          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit-tree "$tree" -m "Latest prices")
-          git push -q --force origin "$commit:refs/heads/quotes"
+      - name: Fetch prices until the market shuts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m pipeline.daytime out/quotes.json --minutes 335
