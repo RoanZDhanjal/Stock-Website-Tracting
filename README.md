@@ -10,7 +10,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 
 | Page | What it shows |
 | --- | --- |
-| **Home** | One line about the site, a search box, three risk buttons (Steady = low risk, Balanced = low and medium, Aggressive = all) and the top picks for the chosen level, each with its one-line summary. Visitors with starred stocks also see "My stocks", with price, signal and quant changes since their last visit. A "Today" panel beside them gives the index moves, how many stocks rose, signal changes and the biggest gain and drop, with a link to the Market page |
+| **Home** | The daily page. The headline, the sentence under it and "What changed" are written from the day's numbers by fixed rules (`site/js/story.js` lists them): a big market day first, then a day when almost everything went one way, an industry or a single stock that stands out, and on quiet days how industries have done this year. The chart shows the typical (middle) stock of each industry, today or this year. Beside it: the best-rated stocks for the visitor's risk level. Below: their watchlist with changes since the last visit, what changed (forecasts, timing signals, new highs, biggest moves) and a preview of the stock map. Settings choose the sections and their order. |
 | **Market** | S&P 500 / Nasdaq / Dow / Russell tiles, the latest signal changes, today's biggest moves (up and down in one card), a heat map grouped by the six sectors (1D / 1W / 1M / YTD), buy-the-dip setups, insider buying, superinvestor favorites |
 | **Galaxy** | Every stock on one map, three ways (`site/js/galaxy.js`). **Map** (the default): risk score across, quant rating up, split into four labelled corners at risk 6 and quant 3.5, so the strongest stocks with low or medium risk sit top-left; bubble size is company size, color its group; hover or tap for numbers, click to open, arrow keys step through stocks. **3D**: the same map tilts round into 3D (three.js, loaded only then) with revenue growth as depth; drag, pinch, arrow keys. **Heat map**: a tile per stock grouped by sector, sized by company size and colored by today's move or rating. Groups can be switched off, stocks outside your risk level fade, watchlist stocks get a ring, and every stock is in a table below. A small map preview sits on Home |
 | **Screener** | Every stock on the research list, filter by sector (one menu: a whole sector or one category inside it), size, risk, signal, trend, quant score, or your watchlist; sort any column. Filters live in the address, so a screen can be bookmarked or shared, and **Save this screen** keeps it under a name. The risk filter starts at the visitor's risk level |
@@ -23,7 +23,7 @@ Morningstar, Simply Wall St, Finviz, TipRanks and Dataroma (see [docs/research.m
 | **Superinvestors** | Latest 13F holdings and quarter-over-quarter changes for 13 funds (Buffett, Ackman, Burry, Dalio, Druckenmiller, Tepper, Cathie Wood, ...) |
 | **Learn** | The beginner's investing guide, condensed, and a plain-English glossary. The same definitions open in place when you tap a dotted word or a **?** anywhere on the site (`site/js/glossary.js`). |
 | **Method** | Every formula used on the site |
-| **Settings** | Four groups with jump links at the top (About you, Look and feel, Home and screens, Your data). Saved in the browser only (`site/js/prefs.js`): risk level, style (Aurora, the default, or Classic with its own light / dark / match-my-device theme), Aurora's glow color (violet, cyan, pink, lime), text size, calm mode (no glow or movement), detail level (Beginner hides advanced numbers and adds plain-English notes; Pro tightens tables), what Home shows and in what order, the page the site opens on, sectors you care about (Home picks, the Galaxy and an Alerts filter), which alert types you get, hiding dollar amounts in the paper portfolio, green/red or blue/orange colors for gains and losses (for red-green color blindness), chart style, saved screens, page-view opt-out, **backup to a file and restore** on another device, and delete everything |
+| **Settings** | Four groups with jump links at the top (About you, Look and feel, Home and screens, Your data). Saved in the browser only (`site/js/prefs.js`): risk level, style (Daily, the default, or the older Aurora and Classic), light / dark / match-my-device theme, Aurora's glow color (violet, cyan, pink, lime), text size, calm mode (no glow or movement), detail level (Beginner hides advanced numbers and adds plain-English notes; Pro tightens tables), what Home shows and in what order, the page the site opens on, sectors you care about (Home picks, the Galaxy and an Alerts filter), which alert types you get, hiding dollar amounts in the paper portfolio, colors for gains and losses (Daily's blue and red, the usual green and red, or blue and orange), chart style, saved screens, page-view opt-out, **backup to a file and restore** on another device, and delete everything |
 | **About** | Disclaimer (not investment advice), privacy (no accounts or cookies; data stays in the browser; optional GoatCounter page-view counts with an opt-out) and data sources |
 
 **On every page:** search with suggestions as you type (it forgives small typos; press `/` to jump to it). On phones the menu is a
@@ -31,10 +31,11 @@ bottom tab bar, and the site can be installed to the home screen like an app (`s
 visited it still opens offline with the last data it saw (`site/sw.js`). Pages are checked with axe-core for WCAG 2.1 AA in light
 mode, dark mode and on a phone.
 
-**Look:** the site uses the Aurora look: deep indigo, a violet-to-cyan glow, glass panels and Space Grotesk headings. It is
-always dark. Visitors who prefer light pages can pick Classic in Settings, or open any address with `?look=classic` before
-the `#`. Aurora is a block of CSS variables in `site/css/style.css` (`:root[data-look="aurora"]`); `index.html` sets it on
-`<html>` so it shows from the first paint.
+**Look:** the site uses the Daily look, modelled on a newspaper: white pages (or dark ones, following the device), Newsreader
+headlines over Libre Franklin text, a black bar with a red tab, and rules between sections instead of boxes. It is a block of
+CSS in `site/css/style.css` (`:root[data-look="daily"]`); `index.html` sets it on `<html>` so it shows from the first paint.
+The older looks, Aurora (always dark, glowing) and Classic (white and blue boxes), are still in Settings, or open any address
+with `?look=aurora` or `?look=classic` before the `#`.
 
 ## Where it comes from
 
@@ -78,10 +79,11 @@ site/                    the static website (plain HTML/CSS/JS, no build step)
   js/galaxy.js           the 3D stock map (Galaxy page and the Home preview)
   js/topfunds.js         the Top 10 funds of the week page
   js/live.js             daytime prices laid over the daily build
+  js/story.js            writes Home's headline and "What changed" from the numbers
   js/congress.js         the Congress trades pages and the stock page's Congress card
   vendor/                copied in so the site needs no outside servers: TradingView Lightweight Charts (Apache 2.0),
                          three.js 0.188 cut down to what the Galaxy uses (MIT, three/README.txt says how to rebuild it),
-                         the Space Grotesk font for Aurora's headings (OFL 1.1)
+                         the fonts: Newsreader and Libre Franklin, and Space Grotesk for Aurora (OFL 1.1)
 tests/                   pytest; tests/js/ has Node tests for the browser code
 .github/workflows/       weekday data refresh + GitHub Pages deploy; daytime prices
 ```

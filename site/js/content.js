@@ -133,7 +133,7 @@ window.METHOD_HTML = `
 
   <h2>Where the data comes from</h2>
   <ul>
-    <li><b>The stock list</b> is StockScope's 2026-2027 high-growth research list (a Google Sheet the build reads each day): about 90 companies in a dozen categories, each with a growth driver,
+    <li><b>The stock list</b> is StockScope's 2026-2027 high-growth research list (a Google Sheet the build reads each day): about 120 companies in 16 categories, each with a growth driver,
       a forecast, the main risk and the source (TIKR, Zacks, Morningstar, Motley Fool, U.S. News, Simply Wall St and others).</li>
     <li><b>Prices and fundamentals</b> come from Yahoo Finance through the free <code>yfinance</code> library. Prices update through the trading day. They are delayed, so pages say what time they are from.
       Everything calculated from them (grades, risk, timing signals, alerts) uses closing prices and updates once, each weekday evening.</li>
@@ -158,7 +158,7 @@ window.METHOD_HTML = `
   </tbody></table>
   <p>The quant score is the weighted average percentile mapped onto 1-5: <b>4.5+</b> top rated, <b>3.5+</b> above average, <b>2.5+</b> average, <b>1.5+</b> below average.
     A stock needs at least three graded factors to get a score. Because grades are relative, a "C" here can still be a fine company. It just looks
-    less attractive than its peers on a list of strong growth stocks. The rank ("12 of 91") orders every stock on the list by quant score.</p>
+    less attractive than its peers on a list of strong growth stocks. The rank ("12 of 123") orders every stock on the list by quant score.</p>
 
   <h2>Risk score (1 to 10)</h2>
   <p>From the <code>stock_risk</code> checker. Eight factors, each turned into 0-10 risk points and weighted:

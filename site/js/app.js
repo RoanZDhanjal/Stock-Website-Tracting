@@ -215,10 +215,10 @@
       </div>
 
       <div class="card" style="margin-top:20px">
-        <h2>Signal changes ${latestSig.length ? `on ${Alerts.niceDate(alertDays[0])}` : "this week"} <a class="small" href="#/alerts">All alerts →</a></h2>
+        <h2>Signal changes ${latestSig.length ? `on ${Alerts.niceDate(alertDays[0])}` : "this week"} <a class="small" href="#/alerts">All alerts</a></h2>
         <p class="card-sub">Stocks whose timing signal changed at the latest close. ${(s.alerts || []).filter((a) => a.date === alertDays[0]).length} alerts in total that day, including crosses, big moves and new highs.</p>
         ${recentSig.length ? `<ul class="alert-list cols">${recentSig.slice(0, 12).map((a) => Alerts.alertRow(a)).join("")}</ul>
-          ${recentSig.length > 12 ? `<p class="small"><a href="#/alerts?days=1&types=signal">${recentSig.length - 12} more →</a></p>` : ""}`
+          ${recentSig.length > 12 ? `<p class="small"><a href="#/alerts?days=1&types=signal">${recentSig.length - 12} more</a></p>` : ""}`
           : '<p class="muted">No signal changes in the last week.</p>'}
       </div>
 
@@ -246,7 +246,7 @@
         <div class="card"><h2>Insiders buying</h2>
           <p class="card-sub">Open-market purchases by executives or directors in the last 6 months, one of the more meaningful signals.</p>
           ${insiders.length ? `<ul class="mini-list">${insiders.slice(0, 8).map((r) => li(r, `<span class="small">${r.insider_buys} buy${r.insider_buys > 1 ? "s" : ""}</span>`)).join("")}</ul>` : '<p class="muted">No open-market insider buying.</p>'}</div>
-        <div class="card"><h2>Superinvestor favorites <a class="small" href="#/investors">All funds →</a></h2>
+        <div class="card"><h2>Superinvestor favorites <a class="small" href="#/investors">All funds</a></h2>
           <p class="card-sub">Stocks on the list owned by the most of the 13 tracked funds, in any amount (latest 13F filings).</p>
           <ul class="mini-list">${owned.map((r) => li(r, `<span class="small">${r.funds.length} fund${r.funds.length > 1 ? "s" : ""}</span>`)).join("")}</ul></div>
       </div>`;
@@ -277,9 +277,8 @@
     });
   }
 
-  // ---------- home ----------
+  // ---------- home: the daily page ----------
   const RISK_ORDER = ["steady", "balanced", "aggressive"];
-  const RISK_SHORT = { steady: "Low risk", balanced: "Low + medium", aggressive: "All stocks" };
 
   /** Best-rated stocks that fit a risk style, highest quant score first. */
   function picksFor(stocks, style, n, sectors = []) {
@@ -300,22 +299,36 @@
       const out = [];
       if (F.ok(c.price) && Math.abs(c.price) >= 0.0005) out.push(`${F.delta(c.price)} since ${since}`);
       if (c.signal) out.push(`signal was ${F.signal(c.signal, true)}`);
-      if (F.ok(c.quant)) out.push(`quant ${c.quant > 0 ? "up" : "down"} ${Math.abs(c.quant).toFixed(2)}`);
+      if (F.ok(c.quant)) out.push(`rating ${c.quant > 0 ? "up" : "down"} ${Math.abs(c.quant).toFixed(2)}`);
       return out.length ? `<div class="small muted">${out.join(" · ")}</div>` : "";
     };
-    return `<section class="card my-stocks" aria-labelledby="mine-h">
-      <h2 id="mine-h">My stocks <a class="small" href="#/screener?watch=1&risk=any">Open in screener →</a></h2>
-      <p class="card-sub">${since ? `Changes since your last visit (${since} close).` : "Your watchlist. Next time, this shows what changed since your visit."}</p>
+    return `<section class="hp-sec my-stocks" aria-labelledby="mine-h">
+      <h2 id="mine-h">My stocks</h2>
+      <p class="muted">${since ? `Changes since your last visit (${since} close).` : "Your watchlist. Next time, this shows what changed since your visit."} <a href="#/screener?watch=1&risk=any">Open in the screener</a></p>
       <div class="table-wrap"><table>
-        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">${cap(F.dayName(day))}</th><th class="r">Quant ${F.tip("quant")}</th><th>Signal</th></tr></thead>
+        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Price</th><th class="r">${cap(F.dayName(day))}</th><th class="r">Rating ${F.tip("quant")}</th><th>Timing</th></tr></thead>
         <tbody>${mine.slice(0, 8).map((r) => `<tr><td>${starBtn(r.ticker)}</td><td>${link(r.ticker)} <span class="co">${F.esc(r.company)}</span>${notes(r)}</td>
           <td class="r num">${F.money(r.price)}</td><td class="r">${F.delta(r.change_1d)}</td><td class="r">${quantCell(r.quant)}</td>
           <td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
       </table></div>
-      ${mine.length > 8 ? `<p class="small"><a href="#/screener?watch=1&risk=any">All ${mine.length} watchlist stocks →</a></p>` : ""}
+      ${mine.length > 8 ? `<p class="small"><a href="#/screener?watch=1&risk=any">All ${mine.length} watchlist stocks</a></p>` : ""}
     </section>`;
   }
 
+  /** The chart under the headline: how the typical stock of each industry has done, best at the top. */
+  function industryBars(stocks, key, focus) {
+    const rows = Story.industries(stocks, key);
+    if (!rows.length) return '<li class="muted">No prices to compare yet.</li>';
+    const top = Math.max(0, rows[0].move), low = Math.min(0, rows[rows.length - 1].move), span = (top - low) || 1;
+    const lo = low < 0 ? low - span * 0.18 : 0, hi = top > 0 ? top + span * 0.18 : 0, at = (v) => ((v - lo) / (hi - lo)) * 100, zero = at(0);
+    return rows.map((g) => {
+      const w = Math.abs(at(g.move) - zero), up = g.move >= 0;
+      return `<li class="${focus.includes(g.name) ? "on" : ""}"><a href="#/screener?cat=${encodeURIComponent(g.name)}&risk=any" title="${F.esc(`See the ${g.n} stocks`)}">${F.esc(g.name)}</a>
+        <span class="hp-track"><i class="${up ? "" : "neg"}" style="left:${(up ? zero : zero - w).toFixed(2)}%;width:${w.toFixed(2)}%"></i><span class="v" style="${up ? `left:calc(${(zero + w).toFixed(2)}% + 6px)` : `right:calc(${(100 - zero + w).toFixed(2)}% + 6px)`}">${F.pct(g.move, key === "change_1d" ? 1 : 0)}</span></span></li>`;
+    }).join("");
+  }
+
+  let homeRange = "";      // the chart's period once someone picks one; until then it goes with the headline
   async function home() {
     setNav("home");
     const s = await summary();
@@ -327,88 +340,88 @@
     const mySectors = Prefs.sectors();
     let onlyMine = mySectors.length > 0;
     const { order, off } = Prefs.homeLayout();
+    const lead = Story.lead(s), long = Story.longView(s.price_day), news = Story.changes(s);
 
     const picksHtml = (st) => {
       const secs = onlyMine ? mySectors : [];
       const list = picksFor(stocks, st, 5, secs);
-      return `${st ? "" : '<p class="small muted picks-scope">Showing every risk level. Pick the one that fits you to narrow the list.</p>'}${mySectors.length ? `<p class="small muted picks-scope">${onlyMine
+      return `<p class="muted">${st ? F.esc(Prefs.RISK[st].blurb) : "Showing every risk level. Pick the one that fits you."}</p>
+      ${mySectors.length ? `<p class="small muted">${onlyMine
           ? `From your sectors: ${mySectors.map((i) => F.esc(Galaxy.GROUPS[i][0])).join(", ")}. <button type="button" class="linkish" id="picks-all">Show all sectors</button>`
           : `From every sector. <button type="button" class="linkish" id="picks-all">Only my sectors</button>`}</p>` : ""}
-      ${list.length ? `<div class="table-wrap"><table class="pick-table">
-        <thead><tr><th><span class="sr-only">Watchlist</span></th><th>Stock</th><th class="r">Rating<span class="th-sub"> out of 5</span> ${F.tip("quant")}</th><th>Risk</th><th>Timing ${F.tip("signal")}</th></tr></thead>
-        <tbody>${list.map((r) => `<tr><td>${starBtn(r.ticker)}</td><td class="what">${link(r.ticker)} <span class="co">${F.esc(r.company)}</span><div class="why">${F.esc(headlineOf(r))}</div></td>
-          <td class="r">${quantCell(r.quant)}</td><td>${F.risk(r.risk_level, r.risk_score)}</td><td>${F.signal(r.signal, true)}</td></tr>`).join("")}</tbody>
-      </table></div>${list.some((r) => /AVOID|BREAKING/.test(r.signal || "")) ? `<p class="small muted">The rating scores the company against its peers. Timing looks only at the share price, so a well-rated stock can still say "avoid" while its price is falling.</p>` : ""}` : '<p class="muted">No stocks in your sectors fit this risk level. Try a higher level, or show all sectors.</p>'}
-      <p class="small"><a href="${screenerHref(st)}">See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks →</a></p>`;
+      ${list.length ? `<ol>${list.map((r) => `<li><a class="nm" href="#/stock/${encodeURIComponent(r.ticker)}">${F.esc(r.company)}</a><span class="sc" title="Rating out of 5">${r.quant.toFixed(2)}</span>
+          <p>${F.esc(headlineOf(r))}</p><div class="st">${F.risk(r.risk_level)}${F.signal(r.signal, true)}${starBtn(r.ticker)}</div></li>`).join("")}</ol>
+        ${list.some((r) => /AVOID|BREAKING/.test(r.signal || "")) ? `<p class="small muted">The rating compares the company with its peers. Timing looks only at the share price, so a well-rated stock can still say "avoid" while its price is falling.</p>` : ""}` : '<p>No stocks in your sectors fit this risk level. Try a higher level, or show all sectors.</p>'}
+      <p style="margin:8px 0 0"><a href="${screenerHref(st)}"><b>See all ${countFor(stocks, st)} ${st ? Prefs.RISK[st].name.toLowerCase() + " " : ""}stocks</b></a></p>`;
     };
 
-    const up = stocks.filter((r) => r.change_1d > 0).length;
-    const days = [...new Set((s.alerts || []).map((a) => a.date))].sort().reverse();
-    const sigs = (s.alerts || []).filter((a) => a.type === "signal" && a.date === days[0]).length;
-    const moves = [...stocks].filter((r) => F.ok(r.change_1d)).sort((a, b) => b.change_1d - a.change_1d);
+    const moves = stocks.filter((r) => F.ok(r.change_1d) && Math.abs(r.change_1d) >= 0.0005).sort((a, b) => b.change_1d - a.change_1d);
+    const gains = moves.filter((r) => r.change_1d > 0).slice(0, 3), drops = moves.filter((r) => r.change_1d < 0).slice(-3);
     const best = stocks.filter((r) => F.ok(r.quant) && F.ok(r.risk_score) && Galaxy.corner(r) === 0).length;
+    const sigs = (s.alerts || []).filter((a) => a.type === "signal" && a.date === news.day).length;
 
     const parts = {
       mine: () => myStocks(seen, mine, s.price_day),
-      picks: () => `<section class="card" aria-labelledby="risk-h">
-            <h2 id="risk-h">Best rated for the risk you can take</h2>
-            <div class="risk-pick" role="group" aria-labelledby="risk-h">
-              ${RISK_ORDER.map((k) => `<button type="button" data-style="${k}" aria-pressed="${style === k}" title="${F.esc(Prefs.RISK[k].blurb)}">
-                <b>${Prefs.RISK[k].name}</b><span>${RISK_SHORT[k]}</span></button>`).join("")}
-            </div>
-            <div id="picks" aria-live="polite">${picksHtml(style)}</div>
-          </section>`,
-      map: () => `<section class="card gx-teaser" aria-labelledby="gx-teaser-h">
+      today: () => `<section class="hp-sec" aria-labelledby="news-h">
+          <h2 id="news-h">What changed${news.day ? ` ${F.onDay(news.day)}` : ""}</h2>
+          <div class="hp-news">
+            ${news.items.map((n) => `<article><p class="hp-kick">${F.esc(n.kicker)}</p><h3>${n.tickers.length === 1 ? `<a href="#/stock/${encodeURIComponent(n.tickers[0])}">${F.esc(n.title)}</a>` : F.esc(n.title)}</h3>
+              <p>${F.esc(n.text)}${n.tickers.length > 1 ? ` ${n.tickers.map((t) => link(t)).join(" ")}` : ""}</p></article>`).join("")}
+            ${gains.length || drops.length ? `<div><p class="hp-kick">Biggest moves ${F.onDay(s.price_day)}</p><ul class="mini-list">${[...gains, ...drops].map((r) => `<li><span>${link(r.ticker)} <span class="muted">${F.esc(r.company)}</span></span>${F.delta(r.change_1d)}</li>`).join("")}</ul></div>` : ""}
+          </div>
+          <p style="margin:18px 0 0">${sigs ? `${sigs} timing signal${sigs === 1 ? "" : "s"} changed. ` : ""}<a href="#/alerts">See every change</a> or <a href="#/market">the whole market</a>.</p>
+        </section>`,
+      map: () => `<section class="hp-sec" aria-labelledby="gx-teaser-h"><div class="gx-teaser">
             <a class="gx-mini" href="#/galaxy" tabindex="-1" aria-hidden="true">${Galaxy.miniMap(stocks, style)}</a>
             <div>
               <h2 id="gx-teaser-h">See all ${stocks.length} stocks on one map</h2>
               <p class="muted">Rating against risk. The ${best} strongest stocks with low or medium risk sit in the top-left corner. Tilt it into 3D or switch to a heat map.</p>
-              <a class="btn primary" href="#/galaxy">Open the Galaxy</a>
+              <a class="btn primary" href="#/galaxy">Open the map</a>
             </div>
-          </section>`,
-      today: () => `<aside class="card home-today" aria-labelledby="today-h">
-          <h2 id="today-h">${F.dayName(s.price_day) === "today" ? "Today" : "Last market day"}</h2>
-          <p class="card-sub">${Live.stamp(s)}</p>
-          ${s.benchmarks.slice(0, 2).map((b) => `<div class="today-row"><span>${F.esc(b.name)}</span><span>${F.delta(b.change_1d, 2)}</span></div>`).join("")}
-          <div class="today-row"><span>Stocks on the list ${s.price_at ? "that are up" : "that rose"}</span><span class="num">${up} of ${stocks.length}</span></div>
-          <div class="today-row"><span>Timing signals that changed${s.price_day > s.as_of ? ` on ${F.date(s.as_of, true)}` : ""}</span><span class="num">${sigs}</span></div>
-          ${moves.length ? `<div class="today-row"><span>Biggest gain</span><span>${link(moves[0].ticker)} ${F.delta(moves[0].change_1d)}</span></div>
-            <div class="today-row"><span>Biggest drop</span><span>${link(moves[moves.length - 1].ticker)} ${F.delta(moves[moves.length - 1].change_1d)}</span></div>` : ""}
-          <p style="margin-top:12px"><a class="btn" href="#/market">See the whole market</a></p>
-          <h3 style="margin-top:18px">New to investing?</h3>
-          <ul class="plain-links">
-            <li><a href="#/learn">Learn the basics in 10 minutes</a></li>
-            <li><a href="#/portfolio">Practice with pretend money</a></li>
-            <li><a href="#/method">How the grades work</a></li>
-          </ul>
-        </aside>`,
+          </div></section>`,
     };
-    const mainIds = order.filter((k) => k !== "today" && !off.has(k));
-    const showToday = !off.has("today");
+    const showPicks = !off.has("picks");
+    const range = () => homeRange || lead.range;
+    const barsHtml = () => industryBars(stocks, range() === "day" ? "change_1d" : long.key, range() === lead.range ? lead.focus : []);
 
     app.innerHTML = `
-      <div class="home${showToday ? "" : " no-aside"}">
-        <div class="home-main">
-          <section class="home-hero">
-            <h1>Stocks, graded and explained.</h1>
-            <p>${stocks.length} researched companies, most of them growing fast, graded every weekday. Every grade shows its math.</p>
-            <form class="home-search" id="home-search" role="search" aria-label="Find a stock" autocomplete="off">
-              <input id="home-search-input" type="search" placeholder="Search a company or ticker, like Microsoft or NVDA" aria-label="Search stocks by ticker or company"
-                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="home-search-list" enterkeyhint="go" autocapitalize="off" spellcheck="false">
-              <ul class="search-list" id="home-search-list" role="listbox" aria-label="Matching stocks" hidden></ul>
-            </form>
+      <div class="hp">
+        <div class="hp-top${showPicks ? "" : " solo"}">
+          <section class="hp-lead">
+            <p class="hp-date"><span>${Live.stamp(s)}</span>${s.benchmarks.slice(0, 2).map((b) => `<span>${F.esc(b.name)} ${F.delta(b.change_1d, 2)}</span>`).join("")}</p>
+            <h1>${F.esc(lead.title)}</h1>
+            <p class="hp-stand">${F.esc(lead.text)}</p>
+            <div class="hp-chart-head"><h2>How the typical stock in each industry has moved</h2>
+              <div class="seg" role="group" aria-label="Period" id="hp-range">${[["day", s.price_day === F.nyDay() ? "Today" : F.date(s.price_day, true)], ["long", long.label]]
+                .map(([k, l]) => `<button type="button" data-k="${k}" aria-pressed="${k === range()}" class="${k === range() ? "on" : ""}">${l}</button>`).join("")}</div></div>
+            <ul class="hp-bars${range() === lead.range && lead.focus.length ? " focus" : ""}" id="hp-bars">${barsHtml()}</ul>
+            <p class="small muted">The middle stock of each group on our list of ${stocks.length}. Pick an industry to see its stocks.</p>
           </section>
-          ${mainIds.map((k) => parts[k]()).join("")}
-          ${!mainIds.length && !showToday ? '<p class="muted">Every Home section is switched off. <a href="#/settings">Choose what Home shows</a>.</p>' : ""}
+          ${showPicks ? `<section class="hp-panel" aria-labelledby="risk-h">
+            <h2 id="risk-h">Best rated for the risk you can take</h2>
+            <div class="risk-pick" role="group" aria-labelledby="risk-h">
+              ${RISK_ORDER.map((k) => `<button type="button" data-style="${k}" aria-pressed="${style === k}" title="${F.esc(Prefs.RISK[k].blurb)}">${Prefs.RISK[k].name}</button>`).join("")}
+            </div>
+            <div id="picks" aria-live="polite">${picksHtml(style)}</div>
+          </section>` : ""}
         </div>
-        ${showToday ? parts.today() : ""}
-      </div>
-      <p class="small muted home-custom"><a href="#/settings?s=home">Choose what Home shows</a></p>`;
+        ${order.filter((k) => parts[k] && !off.has(k)).map((k) => parts[k]()).join("")}
+        <section class="hp-sec hp-new" aria-label="New to investing"><strong>New to investing?</strong>
+          <a href="#/learn">Learn the basics in 10 minutes</a><a href="#/portfolio">Practice with pretend money</a><a href="#/method">See how the grades work</a></section>
+        <p class="small muted hp-custom"><a href="#/settings?s=home">Choose what Home shows</a></p>
+      </div>`;
 
-    Search.init(() => Promise.resolve(searchList(s)), { form: "home-search", input: "home-search-input", list: "home-search-list", prefix: "hs-", slash: false });
     const redrawPicks = () => { const el = document.getElementById("picks"); if (el) { el.innerHTML = picksHtml(style); bindPicks(); } };
     const bindPicks = () => document.getElementById("picks-all")?.addEventListener("click", () => { onlyMine = !onlyMine; redrawPicks(); document.getElementById("picks-all")?.focus(); });
     bindPicks();
+    document.getElementById("hp-range").addEventListener("click", (e) => {
+      const b = e.target.closest("button"); if (!b) return;
+      homeRange = b.dataset.k;
+      document.querySelectorAll("#hp-range button").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b); });
+      const list = document.getElementById("hp-bars");
+      list.className = `hp-bars${homeRange === lead.range && lead.focus.length ? " focus" : ""}`;
+      list.innerHTML = barsHtml();
+    });
     app.querySelectorAll("[data-style]").forEach((b) => b.addEventListener("click", () => {
       style = b.dataset.style;
       Prefs.setRiskLevel(style);
@@ -781,7 +794,7 @@
       <div class="legend" style="margin-top:6px">${seen.map((a) => F.signal(a, true)).join(" ")}</div>
       <p class="small" style="margin-top:6px">${since === 0 ? `Unchanged for at least ${h.length} trading days.` : `Current signal since ${Alerts.niceDate(h[since].date)} · was ${F.signal(h[since - 1].action, true)}`}</p>
       ${recent.length ? `<ul class="alert-list compact">${recent.map((a) => Alerts.alertRow({ ...a, ticker: d.ticker }, { head: false })).join("")}</ul>
-        <p class="small"><a href="#/alerts?scope=all&days=20">All alerts →</a></p>` : ""}`;
+        <p class="small"><a href="#/alerts?scope=all&days=20">All alerts</a></p>` : ""}`;
   }
 
   /** Analysts' price targets against the current price. */
@@ -1021,7 +1034,7 @@
         <p class="muted small">${F.esc(d.profile.industry || "")}${d.profile.country ? " · " + F.esc(d.profile.country) : ""}${d.profile.employees ? " · " + d.profile.employees.toLocaleString() + " employees" : ""}
         ${d.profile.website ? ` · <a href="${F.esc(d.profile.website)}" target="_blank" rel="noopener">${F.esc(d.profile.website.replace(/^https?:\/\//, ""))}</a>` : ""}</p>
         <p>${F.esc(d.profile.summary)}${d.profile.summary.length >= 1200 ? "…" : ""}</p>
-        <p class="small"><a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(d.ticker)}&type=10-K" target="_blank" rel="noopener">Read the latest 10-K risk factors on SEC EDGAR →</a></p></div>` : ""}
+        <p class="small"><a href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(d.ticker)}&type=10-K" target="_blank" rel="noopener">Read the latest 10-K risk factors on SEC EDGAR</a></p></div>` : ""}
       <p class="muted small" style="margin-top:12px">Data updated ${F.date(d.updated)}.</p>`;
 
     // price chart with range buttons
@@ -1128,6 +1141,7 @@
     const theme = localStorage.getItem("stockscope.theme") || "";
     const chart = localStorage.getItem("stockscope.chart.type") || "candles";
     const mine = Prefs.describe(Object.fromEntries(Prefs.ownKeys().map((k) => [k, localStorage.getItem(k)])));
+    const colorOptions = () => { const all = Prefs.colorChoices(), now = Prefs.colorMode(); return radios("colors", all, all.some(([v]) => v === now) ? now : "standard"); };
     app.innerHTML = `
       <h1>Settings</h1>
       <p class="muted">Saved only in this browser. Nothing here is sent anywhere, and there's no account to sign in to.</p>
@@ -1173,15 +1187,15 @@
           <fieldset><legend>Style</legend>
             ${radios("look", Object.entries(Prefs.LOOKS).map(([k, x]) => [k, x.name, x.note]), Prefs.look())}
           </fieldset>
-          <fieldset ${Prefs.look() === "classic" ? "hidden" : ""} id="accent-set"><legend>Glow color</legend>
+          <fieldset ${Prefs.look() !== "aurora" ? "hidden" : ""} id="accent-set"><legend>Glow color</legend>
             <div class="accent-pick">${Object.entries(Prefs.ACCENTS).map(([k, l]) => `<label class="accent-opt" data-a="${k}"><input type="radio" name="accent" value="${k}" ${Prefs.accent() === k ? "checked" : ""}>
               <i aria-hidden="true"></i><span>${l}</span></label>`).join("")}</div>
           </fieldset>
-          <fieldset ${Prefs.look() !== "classic" ? "hidden" : ""} id="theme-set"><legend>Theme</legend>
+          <fieldset ${Prefs.look() === "aurora" ? "hidden" : ""} id="theme-set"><legend>Theme</legend>
             ${radios("theme", [["", "Match my device"], ["light", "Light"], ["dark", "Dark"]], theme)}
           </fieldset>
           <fieldset><legend>Colors for gains and losses</legend>
-            ${radios("colors", [["standard", "Green and red", "The usual market colors."], ["cvd", "Blue and orange", "Easier to tell apart with red-green color blindness."]], Prefs.colorMode())}
+            <div id="colors-set">${colorOptions()}</div>
             <p class="small" id="color-sample">Example: ${F.delta(0.024)} &nbsp; ${F.delta(-0.018)}</p>
           </fieldset>
           <fieldset><legend>Price chart style</legend>
@@ -1191,7 +1205,7 @@
             ${radios("text", Object.entries(Prefs.TEXT_SIZES).map(([k, l]) => [k, l]), Prefs.textSize())}
           </fieldset>
           <fieldset><legend>Motion</legend>
-            ${box("calm", "1", "Calm mode", "No glow and nothing moves on its own: the 3D view doesn't spin and the background stays plain.", Prefs.calm())}
+            ${box("calm", "1", "Calm mode", "Nothing moves on its own: the 3D view doesn't spin, and the Aurora look loses its glow.", Prefs.calm())}
           </fieldset>
         </section>
 
@@ -1206,7 +1220,7 @@
       <div class="settings">
         <section class="card" aria-labelledby="set-home" id="home-settings">
           <h3 id="set-home">Home and start page</h3>
-          <p class="card-sub">Choose what Home shows and in what order. The Today panel sits beside the others on wide screens and below them on phones.</p>
+          <p class="card-sub">The day's headline and chart always come first. Choose what else Home shows, and in what order. "Best rated" sits beside the headline on wide screens and below it on phones.</p>
           <ul class="home-order" id="home-order" aria-label="Home sections"></ul>
           <p class="small" id="home-order-status" role="status"></p>
           <fieldset><legend>Open the site on</legend>
@@ -1255,7 +1269,14 @@
     const on = (name, fn) => app.querySelectorAll(`input[name="${name}"]`).forEach((i) => i.addEventListener("change", () => fn(i.value)));
     on("risk", (v) => Prefs.setRiskLevel(v));
     on("theme", (v) => setTheme(v));
-    on("look", (v) => { Prefs.setLook(v); if (v === "classic") setTheme(localStorage.getItem("stockscope.theme") || ""); document.getElementById("theme-set").hidden = v !== "classic"; document.getElementById("accent-set").hidden = v === "classic"; });
+    const bindColors = () => on("colors", (v) => Prefs.setColorMode(v));
+    bindColors();
+    on("look", (v) => {
+      Prefs.setLook(v);
+      if (v !== "aurora") setTheme(localStorage.getItem("stockscope.theme") || "");
+      document.getElementById("theme-set").hidden = v === "aurora"; document.getElementById("accent-set").hidden = v !== "aurora";
+      document.getElementById("colors-set").innerHTML = colorOptions(); bindColors();
+    });
     on("accent", (v) => Prefs.setAccent(v));
     on("text", (v) => Prefs.setTextSize(v));
     on("level", (v) => Prefs.setLevel(v));
@@ -1295,7 +1316,6 @@
     });
     const sec = params && params.get("s");   // #/settings?s=home, ?s=backup, ...: jump to that section (after the router scrolls to the top)
     if (sec) setTimeout(() => document.getElementById(sec === "home" ? "home-settings" : document.getElementById(`set-${sec}-group`) ? `set-${sec}-group` : "set-" + sec)?.scrollIntoView(), 0);
-    on("colors", (v) => Prefs.setColorMode(v));
     on("chart", (v) => localStorage.setItem("stockscope.chart.type", v));
 
     const drawScreens = () => {

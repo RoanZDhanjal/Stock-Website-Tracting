@@ -1,34 +1,38 @@
 <!DOCTYPE html>
-<html lang="en" data-look="aurora">
+<html lang="en" data-look="daily">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>StockScope - growth stock research</title>
-  <meta name="claude:search" content="A stock research website for a curated list of 90 growth stocks, similar to Seeking Alpha, Finviz or Motley Fool. Visitors browse a market overview with a heat map, filter a sortable screener, and open stock pages with price charts, risk scores, A-F factor grades, backtested buy/sell signals with daily signal-change alerts, insider trades and superinvestor 13F holdings. Dark indigo look with a violet-to-cyan glow and glass panels, plus an interactive 3D map of every stock.">
+  <meta name="claude:search" content="A stock research website for a curated list of about 120 stocks, similar to Seeking Alpha, Finviz or Motley Fool. The front page works like a daily paper: a headline and chart written from the day's prices, the best-rated stocks and what changed. Visitors browse a market overview with a heat map, filter a sortable screener, and open stock pages with price charts, risk scores, A-F factor grades, backtested buy/sell signals with daily signal-change alerts, insider trades and superinvestor 13F holdings. White pages, serif headlines and a black bar with a red tab, plus an interactive 3D map of every stock.">
   <meta name="description" content="Free, transparent stock research: risk scores, factor grades, backtested signals and superinvestor holdings for a curated list of growth stocks.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="StockScope - growth stock research you can check">
   <meta property="og:description" content="Free, transparent stock research: risk scores, factor grades, backtested signals, alerts, superinvestor holdings and a paper portfolio you can import your own spreadsheet into.">
   <meta name="twitter:card" content="summary">
-  <meta name="theme-color" content="#0B0820" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0B0820" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#121212" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#121212" media="(prefers-color-scheme: dark)">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="StockScope">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="preload" href="vendor/fonts/newsreader-latin-headings.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="vendor/fonts/libre-franklin-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css">
-  <script>/* before the first paint: drop Aurora for Classic visitors, and apply text size, glow color, detail level, calm and privacy (prefs.js does the rest) */
+  <script>/* before the first paint: the older looks for those who chose one, light or dark, text size, glow color, detail level, calm and privacy (prefs.js does the rest) */
     try { var d = document.documentElement, ls = localStorage, v;
-      if (ls.getItem("stockscope.look") === "classic" || /[?&]look=classic\b/.test(location.search)) d.removeAttribute("data-look");
+      v = (/[?&]look=(\w+)/.exec(location.search) || [])[1] || ls.getItem("stockscope.look");
+      if (v === "classic") d.removeAttribute("data-look"); else if (v === "aurora") d.setAttribute("data-look", v);
+      if ((v = ls.getItem("stockscope.theme"))) d.setAttribute("data-theme", v);
       if ((v = ls.getItem("stockscope.text"))) d.setAttribute("data-text", v);
       if ((v = ls.getItem("stockscope.accent"))) d.setAttribute("data-accent", v);
       if ((v = ls.getItem("stockscope.level"))) d.setAttribute("data-level", v);
       if (ls.getItem("stockscope.calm") === "1") d.setAttribute("data-calm", "");
       if (ls.getItem("stockscope.privacy") === "1") d.setAttribute("data-privacy", "");
     } catch (e) {}</script>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%238B5CF6'/%3E%3Cstop offset='1' stop-color='%2322D3EE'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='7' fill='url(%23g)'/%3E%3Cpath d='M6 22l6-7 5 4 9-10' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
 </head>
 <body>
   <a class="skip" href="#app">Skip to content</a>
@@ -116,6 +120,7 @@
   <script src="js/stats.js"></script>
   <script src="js/importer.js"></script>
   <script src="js/live.js"></script>
+  <script src="js/story.js"></script>
   <script src="js/portfolio.js"></script>
   <script src="js/compare.js"></script>
   <script src="js/alerts.js"></script>
