@@ -40,7 +40,13 @@ def test_doubtful_prices_are_not_published(tmp_path, monkeypatch, capsys):
     now = datetime.now(Q.NY)
     for known, price, ok in ((7, 101.0, False), (10, 130.0, False), (9, 101.0, True)):
         monkeypatch.setattr(Q, "many", lambda *a, known=known, price=price: {s: answer([(now, price)]) for s in names[:known]})
-        assert Q.main([str(out), "--now"]) == 0
+        assert bool(Q.update(out, now)) == ok
         assert out.exists() == ok
     assert len(json.loads(out.read_text())["q"]) == 9
     assert capsys.readouterr().out.count("not updated") == 2
+
+
+def test_todays_price_is_not_a_close_until_the_market_shuts(monkeypatch):
+    monkeypatch.setattr(Q, "many", lambda *a: {"NVDA": answer([(at(9, 30, day=22), 100.0), (at(9, 30), 110.0)])})
+    assert Q.daily_closes(["NVDA"], now=at(11, 0))["NVDA"] == (["2026-12-22"], [100.0])
+    assert Q.daily_closes(["NVDA"], now=at(16, 30))["NVDA"] == (["2026-12-22", "2026-12-23"], [100.0, 110.0])
