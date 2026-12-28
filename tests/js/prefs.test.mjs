@@ -83,17 +83,27 @@ test("backup round trip, and bad files are refused", () => {
   assert.deepEqual(sneaky.data, { "stockscope.risk": "balanced" }, "foreign keys and non-text values are dropped");
 });
 
-test("Aurora is the default look; only Classic is stored", () => {
-  assert.equal(P.look(), "aurora");
-  P.setLook("classic");
-  assert.equal(P.look(), "classic");
-  assert.equal(localStorage.getItem("stockscope.look"), "classic");
-  P.setLook("aurora");
-  assert.equal(P.look(), "aurora");
+test("Daily is the default look; only the older looks are stored", () => {
+  assert.equal(P.look(), "daily");
+  for (const old of ["classic", "aurora"]) {
+    P.setLook(old);
+    assert.equal(P.look(), old);
+    assert.equal(localStorage.getItem("stockscope.look"), old);
+  }
+  P.setLook("daily");
+  assert.equal(P.look(), "daily");
   assert.equal(localStorage.getItem("stockscope.look"), null);
-  localStorage.setItem("stockscope.look", "neon");   // an old preview choice falls back to Aurora
-  assert.equal(P.look(), "aurora");
+  localStorage.setItem("stockscope.look", "neon");   // an old preview choice falls back to Daily
+  assert.equal(P.look(), "daily");
   localStorage.removeItem("stockscope.look");
+});
+
+test("each look offers its own gain and loss colors", () => {
+  assert.deepEqual(P.colorChoices("daily").map(([v, n]) => [v, n]), [["standard", "Blue and red"], ["green", "Green and red"], ["cvd", "Blue and orange"]]);
+  assert.deepEqual(P.colorChoices("classic").map(([v, n]) => [v, n]), [["standard", "Green and red"], ["cvd", "Blue and orange"]]);
+  P.setColorMode("green"); assert.equal(P.colorMode(), "green");
+  P.setColorMode("purple"); assert.equal(P.colorMode(), "standard");
+  assert.equal(localStorage.getItem("stockscope.colors"), null);
 });
 
 test("display settings store only non-default values", () => {
@@ -107,12 +117,12 @@ test("display settings store only non-default values", () => {
 });
 
 test("Home layout keeps every section once, and resets to default when nothing is changed", () => {
-  assert.deepEqual(P.homeLayout().order, ["mine", "picks", "map", "today"]);
+  assert.deepEqual(P.homeLayout().order, ["picks", "mine", "today", "map"]);
   P.setHomeLayout(["map", "bogus", "map", "today"], new Set(["mine", "nope"]));
   const h = P.homeLayout();
-  assert.deepEqual(h.order, ["map", "today", "mine", "picks"]);
+  assert.deepEqual(h.order, ["map", "today", "picks", "mine"]);
   assert.deepEqual([...h.off], ["mine"]);
-  P.setHomeLayout(["mine", "picks", "map", "today"], new Set());
+  P.setHomeLayout(["picks", "mine", "today", "map"], new Set());
   assert.equal(localStorage.getItem("stockscope.home"), null);
 });
 

@@ -24,21 +24,29 @@
   const riskFits = (stockLevel, style = riskLevel()) => !RISK[style] || RISK[style].levels.includes(stockLevel);
 
   // ---------- up / down colors ----------
-  const colorMode = () => (get(KEYS.colors) === "cvd" ? "cvd" : "standard");
+  // "standard" is each look's own pair: blue and red in Daily, green and red in the older looks. "green" only matters in Daily.
+  const COLORS = ["cvd", "green"];
+  const colorMode = () => (COLORS.includes(get(KEYS.colors)) ? get(KEYS.colors) : "standard");
   function applyColors(mode = colorMode()) {
     if (typeof document === "undefined") return;
-    if (mode === "cvd") document.documentElement.dataset.colors = "cvd";
+    if (COLORS.includes(mode)) document.documentElement.dataset.colors = mode;
     else delete document.documentElement.dataset.colors;
   }
-  const setColorMode = (m) => { set(KEYS.colors, m === "cvd" ? "cvd" : null); applyColors(); };
+  const setColorMode = (m) => { set(KEYS.colors, COLORS.includes(m) ? m : null); applyColors(); };
+  /** The choices Settings offers for a look: [value, name, note]. */
+  const colorChoices = (l = look()) => [
+    ...(l === "daily" ? [["standard", "Blue and red", "This look's own colors. Easy to tell apart with red-green color blindness."], ["green", "Green and red", "The usual market colors."]]
+      : [["standard", "Green and red", "The usual market colors."]]),
+    ["cvd", "Blue and orange", "Easier to tell apart with red-green color blindness."]];
 
-  // ---------- look: Aurora is the site's look, Classic the light-or-dark alternative ----------
-  // Only "classic" is ever stored; no value (or an old preview value such as "neon") means Aurora.
+  // ---------- look: Daily is the site's look; Aurora and Classic are the older ones ----------
+  // Only "aurora" or "classic" is ever stored; no value (or an old preview value such as "neon") means Daily.
   const LOOKS = {
+    daily: { name: "Daily", note: "A white page like a newspaper's, with serif headlines and a black bar. Light or dark.", bar: "#121212" },
     aurora: { name: "Aurora", note: "Deep indigo with a violet-to-cyan glow behind glass panels. Always dark.", bar: "#0B0820" },
     classic: { name: "Classic", note: "White and blue, or dark gray. Follows your device or your choice below.", bar: "" },
   };
-  const look = () => (get(KEYS.look) === "classic" ? "classic" : "aurora");
+  const look = () => (["aurora", "classic"].includes(get(KEYS.look)) ? get(KEYS.look) : "daily");
   const CLASSIC_BARS = { light: "#ffffff", dark: "#191919" };
   function applyLook(l = look()) {
     if (typeof document === "undefined") return;
@@ -48,7 +56,7 @@
       m.content = l === "classic" ? CLASSIC_BARS[m.media.includes("dark") ? "dark" : "light"] : LOOKS[l].bar;
     });
   }
-  const setLook = (l) => { set(KEYS.look, l === "classic" ? "classic" : null); applyLook(); };
+  const setLook = (l) => { set(KEYS.look, LOOKS[l] && l !== "daily" ? l : null); applyLook(); };
 
 
   // ---------- display: accent color, detail level, text size, calm mode, privacy ----------
@@ -81,7 +89,7 @@
   const setPrivacy = (on) => { set(KEYS.privacy, on ? "1" : null); applyDisplay(); };
 
   // ---------- Home: which sections show, in what order ----------
-  const HOME_SECTIONS = { mine: "My stocks", picks: "Best rated for your risk", map: "Stock map preview", today: "Today panel" };
+  const HOME_SECTIONS = { picks: "Best rated for your risk", mine: "My stocks", today: "What changed", map: "Stock map preview" };
   function homeLayout() {
     const v = json(KEYS.home, {}) || {};
     const ids = Object.keys(HOME_SECTIONS);
@@ -214,7 +222,7 @@
   // a link like https://…/?look=classic#/ switches the look and remembers it
   if (typeof location !== "undefined") {
     const q = new URLSearchParams(location.search).get("look");
-    if (q && LOOKS[q]) set(KEYS.look, q === "classic" ? "classic" : null);
+    if (q && LOOKS[q]) set(KEYS.look, q === "daily" ? null : q);
   }
   applyColors();   // as early as possible, before the first paint of colored numbers
   applyLook();
@@ -222,7 +230,7 @@
 
   const API = { LOOKS, look, setLook, applyLook,
     ACCENTS, LEVELS, TEXT_SIZES, accent, level, textSize, calm, privacy, applyDisplay, setAccent, setLevel, setTextSize, setCalm, setPrivacy,
-    HOME_SECTIONS, homeLayout, setHomeLayout, START_PAGES, startPage, setStartPage, sectors, setSectors, ALERT_CHOICES, alertsOff, alertOn, setAlertOn, RISK, riskLevel, setRiskLevel, riskFits, colorMode, setColorMode, applyColors, screens, saveScreen, deleteScreen, cleanQuery,
+    HOME_SECTIONS, homeLayout, setHomeLayout, START_PAGES, startPage, setStartPage, sectors, setSectors, ALERT_CHOICES, alertsOff, alertOn, setAlertOn, RISK, riskLevel, setRiskLevel, riskFits, colorMode, setColorMode, colorChoices, applyColors, screens, saveScreen, deleteScreen, cleanQuery,
     SCREEN_FIELDS, rollSeen, changeOf, noteVisit, backup, readBackup, describe, restore, clearAll, ownKeys };
   if (typeof window !== "undefined") window.Prefs = API;
   if (typeof module !== "undefined") module.exports = API;
